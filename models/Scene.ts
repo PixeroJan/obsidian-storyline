@@ -186,6 +186,17 @@ export interface Scene {
     inactive?: boolean;
 }
 
+/** Return the derived comparison group for timeline ordering checks. */
+export function getTimelineGroupKey(
+    scene: Pick<Scene, 'timeline_mode' | 'timeline_strand'>,
+): string | undefined {
+    if (scene.timeline_mode === 'parallel' || scene.timeline_mode === 'frame') {
+        const strand = scene.timeline_strand?.trim();
+        return strand ? `strand:${strand}` : undefined;
+    }
+    return 'main';
+}
+
 /**
  * Represents a column in the board view
  */

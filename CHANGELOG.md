@@ -7,6 +7,13 @@ If StoryLine helps your writing, please consider buying me a coffee. Donations k
 [![Donate with PayPal](https://www.paypalobjects.com/en_US/i/btn/btn_donate_LG.gif)](https://www.paypal.com/donate?hosted_button_id=A2N2LE7EUBL3A)
 
 
+## Version 1.11.16
+
+### Bug Fixes
+
+- **Series creation** - New books are created directly in their final series folder, preventing a temporary root-level book folder from being left behind during file sync.
+- **Timeline strand ordering** - Date-order warnings, gap checks, and timeline date/time highlights now compare scenes only within the main timeline or matching named parallel/frame strands.
+
 ## Version 1.11.15
 
 ### Bug Fixes

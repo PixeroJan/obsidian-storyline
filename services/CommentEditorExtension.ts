@@ -2,6 +2,8 @@ import { Decoration, EditorView, ViewPlugin, WidgetType } from '@codemirror/view
 import type { DecorationSet, ViewUpdate } from '@codemirror/view';
 import { scanCommentFragments } from '../components/CommentsPanel';
 
+type CommentClickHandler = (view: EditorView, commentId: string) => void;
+
 class PointCommentWidget extends WidgetType {
     constructor(
         private readonly id: string,
@@ -20,7 +22,7 @@ class PointCommentWidget extends WidgetType {
 
     toDOM(): HTMLElement {
         const label = this.author ? `Comment by ${this.author}: ${this.comment}` : `Comment: ${this.comment}`;
-        const marker = document.createDocumentFragment().createEl('span', {
+        const marker = activeDocument.body.createEl('span', {
             cls: 'sl-comment-marker',
             attr: {
                 'data-comment-id': this.id,
@@ -30,6 +32,7 @@ class PointCommentWidget extends WidgetType {
                 title: label,
             },
         });
+        marker.remove();
         marker.addEventListener('keydown', (event) => {
             if (event.key !== 'Enter' && event.key !== ' ') return;
             event.preventDefault();
@@ -64,18 +67,54 @@ function buildCommentDecorations(view: EditorView): DecorationSet {
 
 class CommentDecorations {
     decorations: DecorationSet;
+    private readonly view: EditorView;
+    private readonly onCommentClick: CommentClickHandler;
+    private readonly handleClick = (event: MouseEvent): void => {
+        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
 
-    constructor(view: EditorView) {
+        const eventTarget = event.target as Node | null;
+        const target = eventTarget && typeof (eventTarget as Element).closest === 'function'
+            ? eventTarget as Element
+            : eventTarget?.parentElement;
+        const marker = target?.closest<HTMLElement>(
+            '.sl-comment-highlight[data-comment-id], .sl-comment-marker[data-comment-id]',
+        );
+        const commentId = marker?.dataset.commentId || this.findCommentAtClick(event);
+        if (commentId) this.onCommentClick(this.view, commentId);
+    };
+
+    constructor(view: EditorView, onCommentClick: CommentClickHandler) {
+        this.view = view;
+        this.onCommentClick = onCommentClick;
         this.decorations = buildCommentDecorations(view);
+        view.dom.addEventListener('click', this.handleClick, true);
     }
 
     update(update: ViewUpdate): void {
         if (update.docChanged) this.decorations = buildCommentDecorations(update.view);
     }
+
+    destroy(): void {
+        this.view.dom.removeEventListener('click', this.handleClick, true);
+    }
+
+    private findCommentAtClick(event: MouseEvent): string | undefined {
+        const position = this.view.posAtCoords({ x: event.clientX, y: event.clientY });
+        if (position === null) return undefined;
+        return scanCommentFragments(this.view.state.doc.toString()).find((fragment) => (
+            fragment.kind === 'range'
+                ? position >= fragment.openEnd && position <= fragment.closeStart
+                : position >= fragment.openStart && position <= fragment.closeEnd
+        ))?.id;
+    }
 }
 
-export function createCommentEditorExtension(): ReturnType<typeof ViewPlugin.fromClass> {
-    return ViewPlugin.fromClass(CommentDecorations, {
+export function createCommentEditorExtension(onCommentClick: CommentClickHandler): ReturnType<typeof ViewPlugin.fromClass> {
+    return ViewPlugin.fromClass(class extends CommentDecorations {
+        constructor(view: EditorView) {
+            super(view, onCommentClick);
+        }
+    }, {
         decorations: (plugin) => plugin.decorations,
     });
 }

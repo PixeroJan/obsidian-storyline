@@ -15,7 +15,7 @@ import { applyMobileClass } from '../components/MobileAdapter';
 import { attachTooltip } from '../components/Tooltip';
 import { ButtonComponent, DropdownComponent, ItemView, Menu, Modal, Notice, Setting, TFile, TextComponent, WorkspaceLeaf } from 'obsidian';
 import * as obsidian from 'obsidian';
-import { BUILTIN_BEAT_SHEETS, Scene, SceneStatus, TIMELINE_MODES, TIMELINE_MODE_ICONS, TIMELINE_MODE_LABELS, TimelineMode, formatSceneLength, getStatusOrder, resolveStatusCfg } from '../models/Scene';
+import { BUILTIN_BEAT_SHEETS, getTimelineGroupKey, Scene, SceneStatus, TIMELINE_MODES, TIMELINE_MODE_ICONS, TIMELINE_MODE_LABELS, TimelineMode, formatSceneLength, getStatusOrder, resolveStatusCfg } from '../models/Scene';
 import { getActDisplayLabel, getChapterDisplayLabel } from '../utils/actChapter';
 import { parseSceneLocations } from '../services/MetadataParser';
 
@@ -280,37 +280,58 @@ export class TimelineView extends ItemView {
         ]);
         const dateTs = scenes.map(s => this.parseSceneDateTimestamp(s));
         const timeTs = scenes.map(s => this.parseSceneTimeTimestamp(s));
+        const groupKeys = scenes.map(getTimelineGroupKey);
+        const previousInGroup = new Array<number | null>(scenes.length).fill(null);
+        const nextInGroup = new Array<number | null>(scenes.length).fill(null);
+        const lastIndexByGroup = new Map<string, number>();
+        for (let idx = 0; idx < scenes.length; idx++) {
+            const groupKey = groupKeys[idx];
+            if (!groupKey) continue;
+            previousInGroup[idx] = lastIndexByGroup.get(groupKey) ?? null;
+            lastIndexByGroup.set(groupKey, idx);
+        }
+        lastIndexByGroup.clear();
+        for (let idx = scenes.length - 1; idx >= 0; idx--) {
+            const groupKey = groupKeys[idx];
+            if (!groupKey) continue;
+            nextInGroup[idx] = lastIndexByGroup.get(groupKey) ?? null;
+            lastIndexByGroup.set(groupKey, idx);
+        }
         const dateInvalidFlags = scenes.map((s, idx) => {
             if (EXEMPT_FROM_DATE_ORDER_SET.has(s.timeline_mode)) return false;
-            const prev = idx > 0 ? dateTs[idx - 1] : null;
+            const prevIdx = previousInGroup[idx];
+            const prev = prevIdx !== null ? dateTs[prevIdx] : null;
             const curr = dateTs[idx];
-            const next = idx < scenes.length - 1 ? dateTs[idx + 1] : null;
+            const nextIdx = nextInGroup[idx];
+            const next = nextIdx !== null ? dateTs[nextIdx] : null;
             // Also exempt if the adjacent scene is exempt
-            if (prev !== null && curr !== null && prev > curr) {
-                if (!EXEMPT_FROM_DATE_ORDER_SET.has(scenes[idx - 1]?.timeline_mode)) return true;
+            if (prevIdx !== null && prev !== null && curr !== null && prev > curr) {
+                if (!EXEMPT_FROM_DATE_ORDER_SET.has(scenes[prevIdx].timeline_mode)) return true;
             }
-            if (next !== null && curr !== null && curr > next) {
-                if (!EXEMPT_FROM_DATE_ORDER_SET.has(scenes[idx + 1]?.timeline_mode)) return true;
+            if (nextIdx !== null && next !== null && curr !== null && curr > next) {
+                if (!EXEMPT_FROM_DATE_ORDER_SET.has(scenes[nextIdx].timeline_mode)) return true;
             }
             return false;
         });
         const timeInvalidFlags = scenes.map((s, idx) => {
             if (EXEMPT_FROM_DATE_ORDER_SET.has(s.timeline_mode)) return false;
-            const prevDate = idx > 0 ? dateTs[idx - 1] : null;
-            const nextDate = idx < scenes.length - 1 ? dateTs[idx + 1] : null;
-            const prevTime = idx > 0 ? timeTs[idx - 1] : null;
+            const prevIdx = previousInGroup[idx];
+            const nextIdx = nextInGroup[idx];
+            const prevDate = prevIdx !== null ? dateTs[prevIdx] : null;
+            const nextDate = nextIdx !== null ? dateTs[nextIdx] : null;
+            const prevTime = prevIdx !== null ? timeTs[prevIdx] : null;
             const currTime = timeTs[idx];
-            const nextTime = idx < scenes.length - 1 ? timeTs[idx + 1] : null;
+            const nextTime = nextIdx !== null ? timeTs[nextIdx] : null;
 
             let invalid = false;
-            if (prevTime !== null && currTime !== null) {
-                if (!EXEMPT_FROM_DATE_ORDER_SET.has(scenes[idx - 1]?.timeline_mode)) {
+            if (prevIdx !== null && prevTime !== null && currTime !== null) {
+                if (!EXEMPT_FROM_DATE_ORDER_SET.has(scenes[prevIdx].timeline_mode)) {
                     const datesEqual = (prevDate === null && dateTs[idx] === null) || (prevDate !== null && dateTs[idx] !== null && prevDate === dateTs[idx]);
                     if (datesEqual && prevTime > currTime) invalid = true;
                 }
             }
-            if (nextTime !== null && currTime !== null) {
-                if (!EXEMPT_FROM_DATE_ORDER_SET.has(scenes[idx + 1]?.timeline_mode)) {
+            if (nextIdx !== null && nextTime !== null && currTime !== null) {
+                if (!EXEMPT_FROM_DATE_ORDER_SET.has(scenes[nextIdx].timeline_mode)) {
                     const datesEqual = (nextDate === null && dateTs[idx] === null) || (nextDate !== null && dateTs[idx] !== null && nextDate === dateTs[idx]);
                     if (datesEqual && currTime > nextTime) invalid = true;
                 }

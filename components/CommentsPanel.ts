@@ -3,8 +3,10 @@ import type SceneCardsPlugin from '../main';
 import type { Scene } from '../models/Scene';
 import { attachTooltip } from './Tooltip';
 
+export type CommentDocument = Pick<Scene, 'filePath' | 'title' | 'body'>;
+
 type CommentStatus = 'open' | 'resolved';
-type CommentFilter = CommentStatus;
+type CommentFilter = CommentStatus | 'all';
 
 interface AttributeSpan {
     name: string;
@@ -55,8 +57,8 @@ export class CommentsPanelComponent {
     private readonly plugin: SceneCardsPlugin;
     private readonly onEdit: () => void;
     private readonly onNavigate: (filePath: string, commentId: string) => void;
-    private currentScene: Scene | null = null;
-    private filter: CommentFilter = 'open';
+    private currentScene: CommentDocument | null = null;
+    private filter: CommentFilter = 'all';
     private selectedId: string | null = null;
     private editingId: string | null = null;
     private confirmingDeleteId: string | null = null;
@@ -73,7 +75,7 @@ export class CommentsPanelComponent {
         this.onNavigate = onNavigate;
     }
 
-    show(scene: Scene): void {
+    show(scene: CommentDocument): void {
         this.currentScene = scene;
         if (this.container.querySelector('input:focus, textarea:focus')) return;
         this.render();
@@ -84,7 +86,7 @@ export class CommentsPanelComponent {
         this.container.empty();
     }
 
-    getCurrentScene(): Scene | null {
+    getCurrentScene(): CommentDocument | null {
         return this.currentScene;
     }
 
@@ -123,10 +125,11 @@ export class CommentsPanelComponent {
         addButton.addEventListener('click', () => this.openAddComment(scene));
 
         const filters = this.container.createDiv('sl-comments-filters');
+        this.createFilterButton(filters, 'all', `All ${comments.length}`);
         this.createFilterButton(filters, 'open', `Open ${openCount}`);
         this.createFilterButton(filters, 'resolved', `Resolved ${resolvedCount}`);
 
-        const visibleComments = comments.filter((comment) => comment.status === this.filter);
+        const visibleComments = comments.filter((comment) => this.filter === 'all' || comment.status === this.filter);
         if (visibleComments.length === 0) {
             this.container.createDiv({
                 cls: 'sl-comments-empty',
@@ -155,16 +158,16 @@ export class CommentsPanelComponent {
         });
     }
 
-    private openAddComment(scene: Scene): void {
+    private openAddComment(scene: CommentDocument): void {
         new CommentComposerModal(this.plugin.app, (value) => {
             void this.insertPointComment(scene, value);
         }).open();
     }
 
-    private async insertPointComment(scene: Scene, value: NewComment): Promise<void> {
+    private async insertPointComment(scene: CommentDocument, value: NewComment): Promise<void> {
         const file = this.plugin.app.vault.getAbstractFileByPath(scene.filePath);
         if (!(file instanceof TFile)) {
-            new Notice('Scene file not found.');
+            new Notice('Markdown file not found.');
             return;
         }
 
@@ -190,7 +193,7 @@ export class CommentsPanelComponent {
         }
     }
 
-    private renderComment(container: HTMLElement, scene: Scene, comment: ScribeComment): void {
+    private renderComment(container: HTMLElement, scene: CommentDocument, comment: ScribeComment): void {
         const card = container.createDiv(`sl-comment-item ${this.selectedId === comment.id ? 'is-selected' : ''}`);
         card.dataset.commentId = comment.id;
         card.addEventListener('click', (event) => {
@@ -256,7 +259,7 @@ export class CommentsPanelComponent {
         });
     }
 
-    private renderEditor(container: HTMLElement, scene: Scene, comment: ScribeComment): void {
+    private renderEditor(container: HTMLElement, scene: CommentDocument, comment: ScribeComment): void {
         const authorField = container.createDiv('sl-comment-edit-field');
         authorField.createEl('label', { text: 'Author' });
         const authorInput = authorField.createEl('input', { attr: { type: 'text' } });
@@ -288,10 +291,10 @@ export class CommentsPanelComponent {
         button.addEventListener('click', action);
     }
 
-    private async applyMutation(scene: Scene, id: string, mutation: CommentMutation): Promise<void> {
+    private async applyMutation(scene: CommentDocument, id: string, mutation: CommentMutation): Promise<void> {
         const file = this.plugin.app.vault.getAbstractFileByPath(scene.filePath);
         if (!(file instanceof TFile)) {
-            new Notice('Scene file not found.');
+            new Notice('Markdown file not found.');
             return;
         }
 
@@ -307,7 +310,7 @@ export class CommentsPanelComponent {
             });
 
             if (!changed) {
-                new Notice('This comment is no longer in the scene.');
+                new Notice('This comment is no longer in the file.');
             } else {
                 scene.body = nextBody;
                 this.onEdit();

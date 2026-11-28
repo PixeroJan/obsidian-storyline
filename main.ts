@@ -69,6 +69,13 @@ import { EditorView } from '@codemirror/view';
 import { getQuotePair } from './utils/locale';
 import { createFocusTextExtension } from './services/FocusTextExtension';
 
+function getEventTargetElement(event: Event): Element | null {
+    const target = event.target as Node | null;
+    if (!target) return null;
+    const element = target as Element;
+    return typeof element.closest === 'function' ? element : target.parentElement;
+}
+
 /**
  * StoryLine Plugin for Obsidian
  *
@@ -130,7 +137,23 @@ export default class SceneCardsPlugin extends Plugin {
         registerBuiltinStatusColors(this.settings.statusColors || {});
         this.applyImageSizingVariables();
         this.applyStatusColorVariables();
-        this.registerEditorExtension(createCommentEditorExtension());
+        this.registerEditorExtension(createCommentEditorExtension((editorView, commentId) => {
+            let filePath = editorView.dom.closest<HTMLElement>('[data-scene-path]')?.dataset.scenePath || '';
+            if (!filePath) {
+                for (const leaf of this.app.workspace.getLeavesOfType('markdown')) {
+                    const markdownView = leaf.view;
+                    if (markdownView instanceof MarkdownView
+                        && markdownView.file
+                        && markdownView.containerEl.contains(editorView.dom)) {
+                        filePath = markdownView.file.path;
+                        break;
+                    }
+                }
+            }
+            const activeFile = this.app.workspace.getActiveFile();
+            if (!filePath && activeFile?.extension === 'md') filePath = activeFile.path;
+            if (filePath) void this.focusCommentInSidebar(filePath, commentId);
+        }));
 
         // Convert only newly typed ASCII double quotes in Obsidian's editor.
         // Paste and existing text use their original characters.
@@ -906,9 +929,9 @@ export default class SceneCardsPlugin extends Plugin {
         }, true);
 
         this.registerDomEvent(activeDocument, 'click', (event: MouseEvent) => {
-            const target = event.target as HTMLElement | null;
+            const target = getEventTargetElement(event);
             const marker = target?.closest('.sl-comment-highlight[data-comment-id], .sl-comment-marker[data-comment-id]') as HTMLElement | null;
-            if (!marker || marker.closest('.sl-comment-item')) return;
+            if (!marker || marker.closest('.sl-comment-item, .cm-editor')) return;
 
             let file: TFile | null = null;
             const scenePath = marker.closest<HTMLElement>('[data-scene-path]')?.dataset.scenePath;
@@ -925,9 +948,11 @@ export default class SceneCardsPlugin extends Plugin {
                     }
                 }
             }
+            const activeFile = this.app.workspace.getActiveFile();
+            if (!file && activeFile?.extension === 'md') file = activeFile;
 
             const commentId = marker.dataset.commentId;
-            if (file && commentId && this.sceneManager.getScene(file.path)) {
+            if (file && commentId) {
                 void this.focusCommentInSidebar(file.path, commentId);
             }
         }, true);
@@ -2300,7 +2325,10 @@ export default class SceneCardsPlugin extends Plugin {
 
     async openCommentInText(filePath: string, commentId: string): Promise<void> {
         const scene = this.sceneManager.getScene(filePath);
-        if (!scene || findCommentSourceOffset(scene.body || '', commentId) < 0) return;
+        const file = this.app.vault.getAbstractFileByPath(filePath);
+        if (!(file instanceof TFile)) return;
+        const source = scene?.body || await this.app.vault.cachedRead(file);
+        if (findCommentSourceOffset(source, commentId) < 0) return;
 
         for (const leaf of this.app.workspace.getLeavesOfType(MANUSCRIPT_VIEW_TYPE)) {
             if (!(leaf.view instanceof ManuscriptView)) continue;
@@ -2308,8 +2336,6 @@ export default class SceneCardsPlugin extends Plugin {
             if (await leaf.view.scrollToComment(filePath, commentId)) return;
         }
 
-        const file = this.app.vault.getAbstractFileByPath(filePath);
-        if (!(file instanceof TFile)) return;
         let leaf = this.app.workspace.getLeavesOfType('markdown').find((candidate) =>
             candidate.view instanceof MarkdownView && candidate.view.file?.path === filePath
         );
@@ -3440,8 +3466,19 @@ export default class SceneCardsPlugin extends Plugin {
                             new Notice('Please enter a series name.');
                             return;
                         }
+                        const safeTitle = title.trim().replace(/[\\/:*?"<>|]/g, '-');
+                        const safeSeriesName = seriesName.trim().replace(/[\\/:*?"<>|]/g, '-');
+                        if (createAsSeries && safeTitle.toLowerCase() === safeSeriesName.toLowerCase()) {
+                            new Notice(
+                                `Series name "${seriesName.trim()}" must differ from the book title. ` +
+                                `Please choose a different series name.`
+                            );
+                            return;
+                        }
                         try {
-                            const basePath = customFolder || undefined;
+                            const basePath = createAsSeries
+                                ? normalizePath(`${this.settings.storyLineRoot}/${safeSeriesName}`)
+                                : customFolder || undefined;
                             const project = await this.sceneManager.createProject(title.trim(), '', basePath);
                             await this.sceneManager.setActiveProject(project);
 

@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unnecessary-type-assertion -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
-import { Scene, TimelineMode } from '../models/Scene';
+import { getTimelineGroupKey, Scene, TimelineMode } from '../models/Scene';
 import { ArcRecord, matchesArcScenePath, normalizePlotlineName } from './ArcManager';
 
 /**
@@ -122,15 +122,15 @@ export class Validator {
         // Per-strand date order checks for parallel and frame scenes
         const strandScenes = new Map<string, Scene[]>();
         for (const s of sorted) {
-            if ((s.timeline_mode === 'parallel' || s.timeline_mode === 'frame') && s.timeline_strand) {
-                const strand = s.timeline_strand;
-                const list = strandScenes.get(strand) || [];
+            const groupKey = getTimelineGroupKey(s);
+            if (groupKey?.startsWith('strand:')) {
+                const list = strandScenes.get(groupKey) || [];
                 list.push(s);
-                strandScenes.set(strand, list);
+                strandScenes.set(groupKey, list);
             }
         }
-        for (const [strand, list] of strandScenes) {
-            this.checkDateOrderForGroup(list, `strand "${strand}"`, warnings);
+        for (const [groupKey, list] of strandScenes) {
+            this.checkDateOrderForGroup(list, `strand "${groupKey.slice('strand:'.length)}"`, warnings);
         }
     }
 
@@ -520,40 +520,51 @@ export class Validator {
         const withDates = sorted.filter(s => s.storyDate);
         if (withDates.length < 2) return;
 
-        for (let i = 1; i < withDates.length; i++) {
-            const prev = withDates[i - 1];
-            const curr = withDates[i];
+        const scenesByGroup = new Map<string, Scene[]>();
+        for (const scene of withDates) {
+            const groupKey = getTimelineGroupKey(scene);
+            if (!groupKey) continue;
+            const groupScenes = scenesByGroup.get(groupKey) || [];
+            groupScenes.push(scene);
+            scenesByGroup.set(groupKey, groupScenes);
+        }
 
-            // Skip if either scene is exempt from gap checks
-            if (EXEMPT_FROM_GAP.has(prev.timeline_mode) || EXEMPT_FROM_GAP.has(curr.timeline_mode)) continue;
-            // Skip flashbacks, flash-forwards, dreams etc.
-            if (EXEMPT_FROM_DATE_ORDER.has(prev.timeline_mode) || EXEMPT_FROM_DATE_ORDER.has(curr.timeline_mode)) continue;
+        for (const groupScenes of scenesByGroup.values()) {
+            for (let i = 1; i < groupScenes.length; i++) {
+                const prev = groupScenes[i - 1];
+                const curr = groupScenes[i];
 
-            // Try to parse as ISO dates
-            const prevDate = this.parseStoryDate(prev.storyDate!);
-            const currDate = this.parseStoryDate(curr.storyDate!);
-            if (!prevDate || !currDate) continue;
+                // Skip if either scene is exempt from gap checks
+                if (EXEMPT_FROM_GAP.has(prev.timeline_mode) || EXEMPT_FROM_GAP.has(curr.timeline_mode)) continue;
+                // Skip flashbacks, flash-forwards, dreams etc.
+                if (EXEMPT_FROM_DATE_ORDER.has(prev.timeline_mode) || EXEMPT_FROM_DATE_ORDER.has(curr.timeline_mode)) continue;
 
-            const dayGap = Math.round((currDate.getTime() - prevDate.getTime()) / (1000 * 60 * 60 * 24));
+                // Try to parse as ISO dates
+                const prevDate = this.parseStoryDate(prev.storyDate!);
+                const currDate = this.parseStoryDate(curr.storyDate!);
+                if (!prevDate || !currDate) continue;
 
-            // Flag gaps of 7+ days without a timeskip mode
-            if (dayGap >= 7) {
-                warnings.push({
-                    severity: 'info',
-                    category: 'Timeline',
-                    message: `${dayGap}-day gap between "${prev.title}" (${prev.storyDate}) and "${curr.title}" (${curr.storyDate}) without a timeskip marker`,
-                    scenePaths: [prev.filePath, curr.filePath],
-                });
-            }
+                const dayGap = Math.round((currDate.getTime() - prevDate.getTime()) / (1000 * 60 * 60 * 24));
 
-            // Flag negative gaps (going backward in time without flashback mode)
-            if (dayGap < -1) {
-                warnings.push({
-                    severity: 'warning',
-                    category: 'Timeline',
-                    message: `Time goes backward: "${prev.title}" (${prev.storyDate}) → "${curr.title}" (${curr.storyDate}) — ${Math.abs(dayGap)} days earlier, but no flashback/flash_forward mode set`,
-                    scenePaths: [prev.filePath, curr.filePath],
-                });
+                // Flag gaps of 7+ days without a timeskip mode
+                if (dayGap >= 7) {
+                    warnings.push({
+                        severity: 'info',
+                        category: 'Timeline',
+                        message: `${dayGap}-day gap between "${prev.title}" (${prev.storyDate}) and "${curr.title}" (${curr.storyDate}) without a timeskip marker`,
+                        scenePaths: [prev.filePath, curr.filePath],
+                    });
+                }
+
+                // Flag negative gaps (going backward in time without flashback mode)
+                if (dayGap < -1) {
+                    warnings.push({
+                        severity: 'warning',
+                        category: 'Timeline',
+                        message: `Time goes backward: "${prev.title}" (${prev.storyDate}) → "${curr.title}" (${curr.storyDate}) — ${Math.abs(dayGap)} days earlier, but no flashback/flash_forward mode set`,
+                        scenePaths: [prev.filePath, curr.filePath],
+                    });
+                }
             }
         }
 
