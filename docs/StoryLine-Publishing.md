@@ -35,4 +35,8 @@ The scene order is determined by `Sequence` which is available by dragging and d
 
 All regular Markdown gets rendered in previews. LaTeX and Mermaid doesn't preview but can be rendered using Pandoc.
 
- 
+## Writing Best Practices
+
+- Do not rename files outside the Obsidian Storyline plugin. Obsidian doesn't always update links, especially not those in `.json` or control files.
+- When using wikilink references, use them primarily in notes rather than the body of your manuscript. Wikilinks in your manuscript will not render into a meaningful link.
+  - If you need a URL link, use Markdown `[text](https://domain.tld/)` to render into clickable link in export.

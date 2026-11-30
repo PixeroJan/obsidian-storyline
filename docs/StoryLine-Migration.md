@@ -9,14 +9,18 @@
 
 ## Compatibility With Writing Tools
 
+It doesn't matter what writing tools you are using today, StoryLine offers a portable environment to organize your book. Here's insights on how to migrate from other writing platforms.
+
 - Scrivener. Import via the StoryLine plugin for Obsidian or open natively with Storyline Scribe.
-- Obsidian. Start with the StoryLine plugin for Obsidian. 
-- Microsoft Word
-- Google Docs
+- Obsidian. Start with the StoryLine plugin for Obsidian. Migrate materials via cut-n-paste as you write your book.
+- Microsoft Word. Use a conversion tool to turn the Word document into Markdown, or cut-n-paste the original work into a scene inside StoryLine.
+- Google Docs. See *Microsoft Word* for migration details.
 - Joplin
 - Typora
 - Ulysses
 - Zettlr. If you are using Zettlr with Obsidian, the fastest migration path is to open the Zettlr repo as an Obsidian vault, then use the StoryLine plugin.
+
+Once your materials are in a StoryLine manuscript, that's the best place to keep it. While you can edit individual markdown files, be aware that renaming files outside of StoryLine can corrupt your book.
 
 ## Questions to Answer Before You Start
 
