@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-misused-promises -- Obsidian settings callbacks intentionally start async exports. */
 import { Modal, Notice, Setting } from 'obsidian';
 import type SceneCardsPlugin from '../main';
 import { CodexExportService, type CodexExportSelection } from '../services/CodexExportService';
@@ -45,7 +44,7 @@ export class CodexExportModal extends Modal {
             .addToggle(toggle => toggle.setValue(selection.locations).onChange(value => { selection.locations = value; }));
 
         const categories = this.service.getCategoryOptions();
-        if (categories.length) contentEl.createEl('h3', { text: 'Codex Categories' });
+        if (categories.length) contentEl.createEl('h3', { text: 'Codex categories' });
         for (const category of categories) {
             new Setting(contentEl)
                 .setName(category.label)
@@ -59,7 +58,7 @@ export class CodexExportModal extends Modal {
         const actions = contentEl.createDiv({ cls: 'storyline-export-actions' });
         const exportButton = actions.createEl('button', { text: 'Export', cls: 'mod-cta' });
         exportButton.setAttr('type', 'button');
-        exportButton.addEventListener('click', async () => {
+        const runExport = async (): Promise<void> => {
             if (!selection.characters && !selection.worlds && !selection.locations && selection.codex.length === 0) {
                 new Notice('Select at least one Codex group to export.');
                 return;
@@ -74,6 +73,9 @@ export class CodexExportModal extends Modal {
                 exportButton.disabled = false;
                 exportButton.textContent = 'Export';
             }
+        };
+        exportButton.addEventListener('click', () => {
+            void runExport();
         });
 
         const cancelButton = actions.createEl('button', { text: 'Cancel' });

@@ -11462,6 +11462,10 @@ body /* ── Plain-text mode: hide link/tag decorations ───────�
     display: none !important;
 }
 
+.sl-indent-setting-hidden {
+    display: none !important;
+}
+
 .sl-inline-indent-spacer {
     display: inline-block;
     width: var(--sl-inline-indent-width, 1.5em);

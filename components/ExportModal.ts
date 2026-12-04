@@ -127,7 +127,7 @@ export class ExportModal extends Modal {
                 dd.addOption('html', 'HTML (.HTML)');
                 dd.addOption('csv', 'CSV (.CSV)');
                 dd.addOption('json', 'JSON (.JSON)');
-                dd.addOption('codex-zip', 'ZIP archive (.zip)');
+                dd.addOption('codex-zip', 'Zip archive (.zip)');
                 zipOption = dd.selectEl.querySelector('option[value="codex-zip"]');
                 if (zipOption) zipOption.hidden = true;
                 dd.setValue(this.format);
@@ -165,7 +165,7 @@ export class ExportModal extends Modal {
                 new Setting(manuscriptOptions)
                     .setName('Locations')
                     .addToggle(toggle => toggle.setValue(codexSelection.locations).onChange(value => { codexSelection.locations = value; }));
-                if (codexCategories.length) manuscriptOptions.createEl('h3', { text: 'Codex Categories' });
+                if (codexCategories.length) manuscriptOptions.createEl('h3', { text: 'Codex categories' });
                 for (const category of codexCategories) {
                     new Setting(manuscriptOptions)
                         .setName(category.label)

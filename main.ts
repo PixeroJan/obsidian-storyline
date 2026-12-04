@@ -601,7 +601,7 @@ export default class SceneCardsPlugin extends Plugin {
 
         this.addCommand({
             id: 'indent-first-line',
-            name: 'Indent First Line',
+            name: 'Indent first line',
             editorCallback: (_editor, markdownView) => {
                 const cm = (markdownView as unknown as { editor?: { cm?: EditorView } }).editor?.cm;
                 if (cm) setParagraphIndent(cm, 'indent');
@@ -609,7 +609,7 @@ export default class SceneCardsPlugin extends Plugin {
         });
         this.addCommand({
             id: 'no-first-line-indent',
-            name: 'No First-Line Indent',
+            name: 'No first-line indent',
             editorCallback: (_editor, markdownView) => {
                 const cm = (markdownView as unknown as { editor?: { cm?: EditorView } }).editor?.cm;
                 if (cm) setParagraphIndent(cm, 'no-indent');
@@ -617,7 +617,7 @@ export default class SceneCardsPlugin extends Plugin {
         });
         this.addCommand({
             id: 'insert-inline-spacer',
-            name: 'Insert Inline Spacer',
+            name: 'Insert inline spacer',
             editorCallback: (_editor, markdownView) => {
                 const cm = (markdownView as unknown as { editor?: { cm?: EditorView } }).editor?.cm;
                 if (cm) insertInlineSpacer(cm);

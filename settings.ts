@@ -6,7 +6,7 @@ import { AddFieldModal } from './components/AddFieldModal';
 import type { UniversalFieldTemplate } from './services/FieldTemplateService';
 import { BeatSheetTemplate, BuiltinSceneStatus, BUILTIN_STATUS_DEFAULT_COLORS, BUILTIN_STATUS_ORDER, ColorCodingMode, CustomStatusDef, SceneStatus, SceneTemplate, ViewType, getStatusConfig, getStatusOrder, registerBuiltinStatusColors, registerCustomStatuses } from './models/Scene';
 import type { CharacterRelationCategory } from './models/Character';
-import { App, Modal, Notice, PluginSettingTab, Setting, SettingGroup, TFolder, TextAreaComponent, AbstractInputSuggest } from 'obsidian';
+import { App, Modal, Notice, PluginSettingTab, Setting, SettingGroup, TFolder, TextAreaComponent, AbstractInputSuggest, type DropdownComponent } from 'obsidian';
 import * as obsidian from 'obsidian';
 import { QUOTE_STYLE_OPTIONS, SUPPORTED_STORYLINE_LOCALES, normalizeStoryLineLocale, type QuoteStyle } from './utils/locale';
 
@@ -1931,21 +1931,24 @@ export class SceneCardsSettingTab extends PluginSettingTab {
         let inlineCustomSetting: Setting | undefined;
         let inlineWidthDropdown: DropdownComponent | undefined;
         let inlineCustomInput: HTMLInputElement | undefined;
+        const setSettingHidden = (setting: Setting | undefined, hidden: boolean): void => {
+            setting?.settingEl.classList.toggle('sl-indent-setting-hidden', hidden);
+        };
 
         new Setting(writingBody)
-            .setName('Tab indent (per-paragraph set with Tab key)')
+            .setName('Tab indent per paragraph')
             .addDropdown(dropdown => {
                 for (const [value, label] of indentWidthPresets) dropdown.addOption(value, label);
                 dropdown.addOption('__custom__', 'Custom (px)');
                 dropdown.setValue(hasPresetWidth(initialTabIndent) ? initialTabIndent : '__custom__');
                 dropdown.onChange(async value => {
-                    if (tabCustomSetting) tabCustomSetting.settingEl.style.display = value === '__custom__' ? '' : 'none';
+                    setSettingHidden(tabCustomSetting, value !== '__custom__');
                     if (value === '__custom__') return;
                     this.plugin.settings.tabIndent = value;
                     if (this.plugin.settings.inlineWidthMatchesTabIndent !== false) {
                         this.plugin.settings.inlineIndentWidth = value;
                         inlineWidthDropdown?.setValue(value);
-                        if (inlineCustomSetting) inlineCustomSetting.settingEl.style.display = 'none';
+                        setSettingHidden(inlineCustomSetting, true);
                     }
                     this.plugin.applyManualIndentVariables();
                     await this.plugin.saveSettings();
@@ -1967,17 +1970,17 @@ export class SceneCardsSettingTab extends PluginSettingTab {
                     if (this.plugin.settings.inlineWidthMatchesTabIndent !== false) {
                         this.plugin.settings.inlineIndentWidth = width;
                         inlineWidthDropdown?.setValue('__custom__');
-                        if (inlineCustomSetting) inlineCustomSetting.settingEl.style.display = '';
+                        setSettingHidden(inlineCustomSetting, false);
                         if (inlineCustomInput) inlineCustomInput.value = String(pixels);
                     }
                     this.plugin.applyManualIndentVariables();
                     await this.plugin.saveSettings();
                 });
             });
-        tabCustomSetting.settingEl.style.display = hasPresetWidth(initialTabIndent) ? 'none' : '';
+        setSettingHidden(tabCustomSetting, hasPresetWidth(initialTabIndent));
 
         new Setting(writingBody)
-            .setName('Match inline spacer width to Tab indent')
+            .setName('Match inline spacer width to paragraph indent')
             .addToggle(toggle => toggle
                 .setValue(this.plugin.settings.inlineWidthMatchesTabIndent !== false)
                 .onChange(async value => {
@@ -1986,7 +1989,7 @@ export class SceneCardsSettingTab extends PluginSettingTab {
                         this.plugin.settings.inlineIndentWidth = this.plugin.settings.tabIndent || '1.5em';
                         inlineWidthDropdown?.setValue(hasPresetWidth(this.plugin.settings.inlineIndentWidth) ? this.plugin.settings.inlineIndentWidth : '__custom__');
                         if (inlineCustomInput) inlineCustomInput.value = widthToPixels(this.plugin.settings.inlineIndentWidth, 24);
-                        if (inlineCustomSetting) inlineCustomSetting.settingEl.style.display = hasPresetWidth(this.plugin.settings.inlineIndentWidth) ? 'none' : '';
+                        setSettingHidden(inlineCustomSetting, hasPresetWidth(this.plugin.settings.inlineIndentWidth));
                     }
                     inlineWidthDropdown?.setDisabled(value);
                     if (inlineCustomInput) inlineCustomInput.disabled = value;
@@ -2003,7 +2006,7 @@ export class SceneCardsSettingTab extends PluginSettingTab {
                 dropdown.setValue(hasPresetWidth(initialInlineIndent) ? initialInlineIndent : '__custom__');
                 dropdown.setDisabled(this.plugin.settings.inlineWidthMatchesTabIndent !== false);
                 dropdown.onChange(async value => {
-                    if (inlineCustomSetting) inlineCustomSetting.settingEl.style.display = value === '__custom__' ? '' : 'none';
+                    setSettingHidden(inlineCustomSetting, value !== '__custom__');
                     if (value === '__custom__') return;
                     this.plugin.settings.inlineIndentWidth = value;
                     this.plugin.applyManualIndentVariables();
@@ -2030,7 +2033,7 @@ export class SceneCardsSettingTab extends PluginSettingTab {
                         await this.plugin.saveSettings();
                     });
             });
-        inlineCustomSetting.settingEl.style.display = hasPresetWidth(initialInlineIndent) ? 'none' : '';
+        setSettingHidden(inlineCustomSetting, hasPresetWidth(initialInlineIndent));
 
         // ── Multi-language support — default project language ──
         new Setting(writingBody)

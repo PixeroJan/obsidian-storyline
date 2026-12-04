@@ -1,7 +1,6 @@
 import { App, normalizePath, Notice, TFile } from 'obsidian';
 import { strToU8, zipSync } from 'fflate';
 import type { Character } from '../models/Character';
-import { CHARACTER_CATEGORIES } from '../models/Character';
 import type { CodexCategoryDef, CodexEntry } from '../models/Codex';
 import { BUILTIN_CODEX_CATEGORIES, makeCustomCodexCategory, withLinkingSection } from '../models/Codex';
 import type { StoryLocation, StoryWorld } from '../models/Location';
@@ -123,7 +122,27 @@ function displayValue(value: unknown): string {
             : JSON.stringify(value, null, 2);
     }
     if (typeof value === 'object') return JSON.stringify(value, null, 2);
-    return String(value);
+    if (typeof value === 'bigint') return value.toString();
+    if (typeof value === 'symbol') return value.description ?? value.toString();
+    if (typeof value === 'function') return value.name || '[Function]';
+    return '_Not set_';
+}
+
+function textValue(value: unknown, fallback: string): string {
+    if (typeof value === 'string') return value || fallback;
+    if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+    return fallback;
+}
+
+function asUint8Array(value: unknown): Uint8Array {
+    if (value instanceof Uint8Array) return value;
+    throw new TypeError('Expected ZIP data to be a Uint8Array');
+}
+
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+    const buffer = new ArrayBuffer(bytes.byteLength);
+    new Uint8Array(buffer).set(bytes);
+    return buffer;
 }
 
 function renderField(label: string, value: unknown): string[] {
@@ -134,7 +153,11 @@ function renderField(label: string, value: unknown): string[] {
 }
 
 function safeComponent(value: string): string {
-    let result = value.normalize('NFKC').replace(/[<>:"/\\|?*\x00-\x1f]/g, '-').replace(/[. ]+$/g, '');
+    const invalidCharacters = new Set('<>:"/\\|?*');
+    let result = Array.from(value.normalize('NFKC'), character => {
+        const codePoint = character.codePointAt(0) ?? 0;
+        return codePoint < 0x20 || invalidCharacters.has(character) ? '-' : character;
+    }).join('').replace(/[. ]+$/g, '');
     if (!result) result = 'Untitled';
     if (RESERVED_WINDOWS_NAMES.test(result)) result = `_${result}`;
     return result;
@@ -175,7 +198,7 @@ function decodeDataUri(source: string): { mime: string; bytes: Uint8Array } | nu
     if (!match) return null;
     const mime = match[1] || 'application/octet-stream';
     if (match[2]) {
-        const binary = atob(match[3]);
+        const binary = window.atob(match[3]);
         return { mime, bytes: Uint8Array.from(binary, char => char.charCodeAt(0)) };
     }
     return { mime, bytes: new TextEncoder().encode(decodeURIComponent(match[3])) };
@@ -230,7 +253,7 @@ export class CodexExportService {
             const filename = allocateName(record.name, '.md', used);
             const archivePath = `${directory}${filename}`;
             const markdown = await this.renderRecord(record, archivePath, files, copiedImages, imagePathBySource, imageNames, warnings);
-            files[archivePath] = strToU8(markdown);
+            files[archivePath] = asUint8Array(strToU8(markdown));
             manifestEntries.push({
                 kind: record.kind,
                 ...(record.categoryId ? { categoryId: record.categoryId } : {}),
@@ -262,14 +285,14 @@ export class CodexExportService {
             warnings,
             schema: this.buildSchema(categories),
         };
-        files['manifest.json'] = strToU8(JSON.stringify(manifest, null, 2));
-        files['README.md'] = strToU8(`# ${project.title} Codex Export\n\nExported ${new Date().toISOString()}.\n\nThis archive contains Markdown sheets for the selected Codex groups. See \`manifest.json\` for field definitions and entry mappings.\n`);
+        files['manifest.json'] = asUint8Array(strToU8(JSON.stringify(manifest, null, 2)));
+        files['README.md'] = asUint8Array(strToU8(`# ${project.title} Codex Export\n\nExported ${new Date().toISOString()}.\n\nThis archive contains Markdown sheets for the selected Codex groups. See \`manifest.json\` for field definitions and entry mappings.\n`));
 
-        const archive = zipSync(files, { level: 6 });
+        const archive = asUint8Array(zipSync(files, { level: 6 }));
         const exportFolder = normalizePath(`${projectBase}/Exports`);
         if (!(await this.app.vault.adapter.exists(exportFolder))) await this.app.vault.createFolder(exportFolder);
         const target = await this.availableExportPath(exportFolder, `${safeComponent(project.title)}-codex.zip`);
-        await this.app.vault.adapter.writeBinary(target, archive.buffer as ArrayBuffer);
+        await this.app.vault.adapter.writeBinary(target, toArrayBuffer(archive));
         new Notice(`Codex exported to ${target}`);
         return target;
     }
@@ -343,9 +366,9 @@ export class CodexExportService {
         return {
             kind,
             ...(category ? { categoryId: category.id, categoryLabel: category.label, categoryFolder: category.folder } : {}),
-            name: String(values.name || 'Untitled'),
-            type: kind === 'codex' ? String(values.type || category?.id || 'unknown') : kind,
-            filePath: String(values.filePath || ''),
+            name: textValue(values.name, 'Untitled'),
+            type: kind === 'codex' ? textValue(values.type, category?.id || 'unknown') : kind,
+            filePath: textValue(values.filePath, ''),
             values,
             sections,
             customSections,
@@ -447,11 +470,12 @@ export class CodexExportService {
         const relations = Array.isArray(record.values.relations) ? record.values.relations as Array<Record<string, unknown>> : [];
         if (!relations.length) lines.push('  - _Not set_');
         for (const relation of relations) {
-            const category = String(relation.category || 'Custom');
-            const type = String(relation.type || 'relation');
-            const target = String(relation.target || '');
+            const category = textValue(relation.category, 'Custom');
+            const type = textValue(relation.type, 'relation');
+            const target = textValue(relation.target, '');
+            const inverseType = textValue(relation.inverseType, '');
             const annotations = [
-                relation.inverseType ? `Inverse: ${String(relation.inverseType)}` : '',
+                inverseType ? `Inverse: ${inverseType}` : '',
                 relation.twoWay === false ? 'Two-way: No' : relation.twoWay === true ? 'Two-way: Yes' : '',
             ].filter(Boolean);
             lines.push(`  - **${category} - ${type}:** ${target ? `[[${target}]]` : '_Not set_'}${annotations.length ? ` (${annotations.join('; ')})` : ''}`);
@@ -470,8 +494,11 @@ export class CodexExportService {
         if (!Array.isArray(value) || value.length === 0) return ['- **Role History:** _Not set_'];
         return ['- **Role History:**', ...value.map(item => {
             const role = asRecord(item);
-            const details = [role.from ? `from ${String(role.from)}` : '', role.plotline ? `plotline ${String(role.plotline)}` : '', role.book ? `book ${String(role.book)}` : ''].filter(Boolean);
-            return `  - ${String(role.role || 'Role')}${details.length ? ` (${details.join('; ')})` : ''}`;
+            const from = textValue(role.from, '');
+            const plotline = textValue(role.plotline, '');
+            const book = textValue(role.book, '');
+            const details = [from ? `from ${from}` : '', plotline ? `plotline ${plotline}` : '', book ? `book ${book}` : ''].filter(Boolean);
+            return `  - ${textValue(role.role, 'Role')}${details.length ? ` (${details.join('; ')})` : ''}`;
         })];
     }
 
@@ -484,8 +511,9 @@ export class CodexExportService {
         if (!Array.isArray(value) || value.length === 0) return ['- _Not set_'];
         return value.map(item => {
             const relation = asRecord(item);
-            const annotations = [relation.inverseType ? `Inverse: ${String(relation.inverseType)}` : '', relation.twoWay === false ? 'Two-way: No' : ''].filter(Boolean);
-            return `- **${String(relation.category || 'Custom')} - ${String(relation.type || 'relation')}:** ${String(relation.target || '_Not set_')}${annotations.length ? ` (${annotations.join('; ')})` : ''}`;
+            const inverseType = textValue(relation.inverseType, '');
+            const annotations = [inverseType ? `Inverse: ${inverseType}` : '', relation.twoWay === false ? 'Two-way: No' : ''].filter(Boolean);
+            return `- **${textValue(relation.category, 'Custom')} - ${textValue(relation.type, 'relation')}:** ${textValue(relation.target, '_Not set_')}${annotations.length ? ` (${annotations.join('; ')})` : ''}`;
         });
     }
 
@@ -508,7 +536,8 @@ export class CodexExportService {
                 if (typeof image.path !== 'string' || !image.path) continue;
                 index++;
                 result.push(...await this.resolveImage(image.path, `${record.name} gallery image ${index}`, relativePrefix, files, copiedImages, imagePathBySource, imageNames, warnings));
-                if (image.caption) result.push(`  - Caption: ${String(image.caption)}`);
+                const caption = textValue(image.caption, '');
+                if (caption) result.push(`  - Caption: ${caption}`);
             }
         }
         return result;

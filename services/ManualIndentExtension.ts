@@ -49,23 +49,40 @@ class HiddenIndentMarkerWidget extends WidgetType {
 
 function buildDecorations(view: EditorView, widths: ManualIndentWidths): DecorationSet {
     const scan = scanManualIndentMarkers(view.state.doc.toString());
-    const decorations: ReturnType<typeof Decoration.range>[] = [];
+    const decorations: Array<{ from: number; to: number; decoration: Decoration }> = [];
     for (const line of scan.lines) {
         if (line.indentMarker?.kind === 'indent') {
-            decorations.push(Decoration.line({ class: 'sl-manual-first-line-indent' }).range(line.from));
+            decorations.push({
+                from: line.from,
+                to: line.from,
+                decoration: Decoration.line({ class: 'sl-manual-first-line-indent' }),
+            });
         } else if (line.indentMarker?.kind === 'no-indent') {
-            decorations.push(Decoration.line({ class: 'sl-manual-no-first-line-indent' }).range(line.from));
+            decorations.push({
+                from: line.from,
+                to: line.from,
+                decoration: Decoration.line({ class: 'sl-manual-no-first-line-indent' }),
+            });
         }
     }
     for (const marker of scan.markers) {
         if (marker.kind === 'spacer') {
-            decorations.push(Decoration.replace({ widget: new InlineSpacerWidget(widths.inline) }).range(marker.from, marker.to));
+            decorations.push({
+                from: marker.from,
+                to: marker.to,
+                decoration: Decoration.replace({ widget: new InlineSpacerWidget(widths.inline) }),
+            });
         } else {
-            decorations.push(Decoration.replace({ widget: new HiddenIndentMarkerWidget() }).range(marker.from, marker.to));
+            decorations.push({
+                from: marker.from,
+                to: marker.to,
+                decoration: Decoration.replace({ widget: new HiddenIndentMarkerWidget() }),
+            });
         }
     }
     decorations.sort((left, right) => left.from - right.from || left.to - right.to);
-    return decorations.length ? Decoration.set(decorations, true) : Decoration.none;
+    const ranges = decorations.map(({ from, to, decoration }) => decoration.range(from, to));
+    return ranges.length ? Decoration.set(ranges, true) : Decoration.none;
 }
 
 class ManualIndentDecorations {
@@ -212,8 +229,11 @@ export function createManualIndentExtension(getWidths: () => ManualIndentWidths)
 }
 
 export function renderManualIndentPreview(root: HTMLElement, widths: ManualIndentWidths): void {
-    const paragraphs = root.querySelectorAll<HTMLElement>('p');
-    for (const paragraph of paragraphs) {
+    const paragraphNodes: unknown = root.querySelectorAll('p');
+    if (!(paragraphNodes instanceof NodeList)) return;
+    for (const candidate of Array.from(paragraphNodes)) {
+        if (!(candidate instanceof HTMLParagraphElement)) continue;
+        const paragraph = candidate;
         if (paragraph.closest('blockquote, li, pre, code, .math, .math-inline, .math-block')) continue;
         const textNodes = collectEligibleTextNodes(paragraph);
         const firstText = textNodes.find(node => Boolean(node.textContent?.trim()));
@@ -243,7 +263,7 @@ function collectEligibleTextNodes(element: HTMLElement): Text[] {
     const result: Text[] = [];
     let node = walker.nextNode();
     while (node) {
-        if (node instanceof Text) result.push(node);
+        if (node.nodeType === Node.TEXT_NODE) result.push(node as Text);
         node = walker.nextNode();
     }
     return result;
