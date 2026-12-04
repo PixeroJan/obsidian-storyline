@@ -563,12 +563,11 @@ Each scene is a Markdown file with YAML frontmatter. StoryLine manages these fie
 
 **References as wikilinks** *(since 1.9.6)* — `pov`, `location`, `characters`, `setup_scenes` and `payoff_scenes` are written as Obsidian `[[wikilinks]]` by default so they auto-update when you rename a character or scene. Plain-text values still work — readers accept either form. Toggle the writer at **Settings → Write scene references as wikilinks**.
 
-**Wordcount exclusions** *(since 1.9.6)* — Two toggles under **Settings → Scene Cards** control what `MetadataParser.countWords` actually counts:
+**Wordcount exclusions** *(since 1.9.6)* — StoryLine always excludes Obsidian `%%comment%%` blocks, Markdown checkbox/task lines (`- [ ]`, `- [x]`), and complete callout blocks from word and character counts. Ordinary blockquotes remain counted. These exclusions are fixed behavior and are not configurable.
 
-- **Exclude `%%comments%%` from wordcount** *(default on)* — Obsidian comment blocks are stripped before counting, so author notes and TODOs do not inflate scene/manuscript totals.
-- **Also ignore checkbox lines** *(default off)* — When enabled, lines starting with `- [ ]` or `- [x]` are also stripped, useful for outline-style scenes that mix prose with task lists.
+These exclusions apply to scene cards, the inspector, the Writing Tracker, and exports. Scene word and character counts are also written back to scene frontmatter after the editor saves.
 
-These settings flow through scene cards, the inspector, the Writing Tracker, and exports.
+**Manual paragraph indentation** — The formatting toolbar and command palette provide **Indent First Line**, **No First-Line Indent**, and **Insert Inline Spacer**. The source markers are `{s:i}` (indent), `{s:n}` (no indent), and `{s:t}` (insert an inline spacer). At a prose paragraph's logical start, `Tab` writes `{s:i}`; at an interior caret it writes `{s:t}`. `Shift+Tab` cycles through indent, automatic, and no-indent states. To start code, insert a fenced code block with three backticks or use Obsidian's **Insert code block** command; Tab inside the code block retains Obsidian's native code indentation. Obsidian also retains native indentation in lists. These markers render in the editor and Reading view, are excluded from counts, and are interpreted in DOCX/HTML/PDF exports. Without a marker-aware renderer, they appear as literal Markdown text. Existing leading tabs are ambiguous with code and are not converted automatically. The width settings use Scribe-compatible keys: `tabIndent`, `inlineWidthMatchesTabIndent`, and `inlineIndentWidth`. Width preferences are local to each app; the Markdown markers do not carry a width, so set the same values in both apps for matching display.
 
 **Count unit: words or characters** *(since 1.10.31)* — A **Count unit for scene lengths** dropdown under **Settings → Scene Cards** lets you choose whether scene cards, the Timeline, and the Inspector show scene length in **Words** (default) or **Characters**. The character count is stored in a new `charcount` frontmatter field and applies the same exclusions as the word count. Handy for prose writers who track length in characters (e.g. Russian, Chinese, Japanese).
 
@@ -1623,6 +1622,8 @@ The selected scenes are exported in the normal act → chapter → sequence orde
 | **PDF (.pdf)** | Rendered via the built-in print engine. Desktop only |
 | **DOCX (.docx)** | Word document ready for editors, agents, or print. Works on desktop and mobile |
 
+**Codex export** — In **Export project**, choose **Codex** from the **Content** dropdown, select the entity groups to include, then click **Export**. The Format control is disabled and shows **ZIP archive (.zip)** because Codex exports have one format. The archive contains Markdown sheets, referenced vault images, a `manifest.json` with the export schema and source mappings, and a README. Each sheet includes its record fields, custom and universal fields, Notes, and Story Notes. **Export Codex** remains available as a command-palette shortcut.
+
 ### Manuscript Options *(new in 1.9.9)*
 
 The export dialog also includes **Include inactive scenes** *(default: off)*. Parked scenes marked inactive are normally hidden from exports; switch this on when you want to include them in a review copy or outline export.
@@ -1870,6 +1871,9 @@ Open **Settings → StoryLine** to configure:
 | Color Scheme | Choose from 16 palettes (Catppuccin + Moods) or custom | `mocha` |
 | Tag Color Overrides | Per-tag color overrides shown as compact chips | — |
 | Show Word Counts | Display word counts on cards | On |
+| Tab Indent | Width used by `{s:i}` paragraphs; Small (1em), Medium (1.5em), Large (2em), Extra-large (3em), Half inch, or Custom (px) | `1.5em` |
+| Match Inline Spacer Width to Tab Indent | Use `tabIndent` for `{s:t}` markers | On |
+| Inline Spacer Width | Width used by `{s:t}` when not matched; same presets and Custom (px) option as Tab Indent | `1.5em` |
 | Compact Card View | Smaller cards with less detail | Off |
 | Formatting Toolbar | Show/hide the formatting toolbar in scene editors and Manuscript view | On |
 | Plot Hole Detection | Enable the Validator engine | On |
@@ -2028,7 +2032,7 @@ YourVault/
             Port Veyra.md
         Props/                    ← Example custom category
         Factions/                 ← Example custom category
-      System/                     ← Per-project settings (auto-managed)
+      System/                     ← Per-project settings and view data
         settings.json             ← Tag colors, aliases, overrides
         plotgrid.json             ← Plotgrid layout data
         board.json                ← Corkboard positions
@@ -2039,6 +2043,8 @@ YourVault/
       Scenes/
       ...
 ```
+
+`System/` stores project-specific settings and view state. Automatic saves do not recreate this folder if it is deleted; restore it from a backup or recreate it to resume saving that data.
 
 Existing projects with Characters and Locations at the top level (outside Codex/) continue to work — StoryLine detects the old layout automatically.
 

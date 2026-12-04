@@ -11448,6 +11448,28 @@ body /* ── Plain-text mode: hide link/tag decorations ───────�
     user-select: none;
 }
 
+.cm-line.sl-manual-first-line-indent,
+.markdown-preview-view p.sl-manual-first-line-indent {
+    text-indent: var(--sl-manual-first-line-indent-width, 1.5em);
+}
+
+.cm-line.sl-manual-no-first-line-indent,
+.markdown-preview-view p.sl-manual-no-first-line-indent {
+    text-indent: 0;
+}
+
+.sl-manual-indent-source-marker {
+    display: none !important;
+}
+
+.sl-inline-indent-spacer {
+    display: inline-block;
+    width: var(--sl-inline-indent-width, 1.5em);
+    height: 0;
+    vertical-align: baseline;
+    flex: 0 0 auto;
+}
+
 .sl-fmt-btn {
     display: inline-flex;
     align-items: center;

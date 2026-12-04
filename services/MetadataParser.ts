@@ -4,6 +4,7 @@ import { App, TFile, parseYaml, stringifyYaml } from 'obsidian';
 import { Scene, SceneStatus, TIMELINE_MODES, TimelineMode } from '../models/Scene';
 import { coerceString } from '../utils/narrow';
 import { tokenizeWords, DEFAULT_STORYLINE_LOCALE, resolveLocale, type StoryLineLocale } from '../utils/locale';
+import { stripManualIndentMarkers } from '../utils/manualIndent';
 
 /**
  * Issue #73 — frontmatter scene fields that point at other entities (scenes,
@@ -44,17 +45,21 @@ export function setSceneTitleToStemMap(map: Map<string, string>): void {
     _sceneTitleToStem = map;
 }
 
-/**
- * Issue #78 — module-level toggles controlling what countWords skips:
- *  - %%…%% Obsidian comment blocks (default on)
- *  - markdown task lines like `- [ ]` / `- [x]` (default off)
- * Set from main.ts when settings load/save.
- */
-let _excludeCommentsFromWordcount = true;
-let _excludeChecklistFromWordcount = false;
-export function setWordcountExclusions(opts: { comments?: boolean; checklists?: boolean }): void {
-    if (typeof opts.comments === 'boolean') _excludeCommentsFromWordcount = opts.comments;
-    if (typeof opts.checklists === 'boolean') _excludeChecklistFromWordcount = opts.checklists;
+const _excludeCommentsFromWordcount = true;
+const _excludeChecklistFromWordcount = true;
+const _excludeCalloutsFromWordcount = true;
+
+function stripCallouts(text: string): string {
+    let inCallout = false;
+    return text.split(/\r?\n/).map(line => {
+        if (/^\s{0,3}>\s*\[![^\]]+\][+-]?(?:\s|$)/i.test(line)) {
+            inCallout = true;
+            return '';
+        }
+        if (inCallout && /^\s{0,3}>/.test(line)) return '';
+        inCallout = false;
+        return line;
+    }).join('\n');
 }
 
 /**
@@ -679,6 +684,8 @@ export class MetadataParser {
         if (_excludeChecklistFromWordcount) {
             working = working.replace(/^[ \t]*[-*+]\s*\[[ xX]\]\s.*$/gm, '');
         }
+        if (_excludeCalloutsFromWordcount) working = stripCallouts(working);
+        working = stripManualIndentMarkers(working);
         // Remove markdown headers, links, etc
         const cleaned = working
             .replace(/^#+\s+.*/gm, '')
@@ -704,6 +711,8 @@ export class MetadataParser {
         if (_excludeChecklistFromWordcount) {
             working = working.replace(/^[ \t]*[-*+]\s*\[[ xX]\]\s.*$/gm, '');
         }
+        if (_excludeCalloutsFromWordcount) working = stripCallouts(working);
+        working = stripManualIndentMarkers(working);
         const cleaned = working
             .replace(/^#+\s+.*/gm, '')
             .replace(/\[\[.*?\]\]/g, '')
@@ -711,6 +720,23 @@ export class MetadataParser {
             .replace(/\s+/g, ' ')
             .trim();
         return cleaned.length;
+    }
+
+    /** Persist derived counts after Obsidian has completed its editor save. */
+    static async syncDerivedFrontmatter(app: App, file: TFile): Promise<void> {
+        await app.vault.process(file, (content) => {
+            const frontmatter = this.extractFrontmatter(content);
+            if (!frontmatter || frontmatter.type !== 'scene') return content;
+
+            const body = this.extractBody(content);
+            const wordcount = this.countWords(body);
+            const charcount = this.countChars(body);
+            if (frontmatter.wordcount === wordcount && frontmatter.charcount === charcount) return content;
+
+            frontmatter.wordcount = wordcount;
+            frontmatter.charcount = charcount;
+            return `---\n${stringifyYaml(frontmatter)}---\n${body}`;
+        });
     }
 
     /**

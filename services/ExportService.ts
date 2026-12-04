@@ -10,6 +10,8 @@ import { App, Component, MarkdownRenderer, Notice, TFile } from 'obsidian';
 import { Scene, resolveStatusCfg } from '../models/Scene';
 import { getRoleDisplay, relationDisplayLabel } from '../models/Character';
 import { StoryLocation } from '../models/Location';
+import { normalizeIndentWidth } from '../utils/manualIndent';
+import { renderManualIndentPreview } from './ManualIndentExtension';
 
 export type ExportFormat = 'md' | 'json' | 'html' | 'csv' | 'docx' | 'pdf';
 export type ExportScope = 'manuscript' | 'outline';
@@ -53,6 +55,8 @@ export class ExportService {
     private separatorType: 'blank' | 'asterisks' | 'custom' = 'blank';
     private separatorCustom = '';
     private exportRange: ExportRange | null = null;
+    private manualFirstLineIndentWidth = '2em';
+    private inlineIndentWidth = '1em';
 
     constructor(app: App, sceneManager: SceneManager, characterManager: CharacterManager, locationManager: LocationManager) {
         this.app = app;
@@ -69,6 +73,11 @@ export class ExportService {
     /** Set PDF export settings (call before exporting to pdf) */
     setPdfSettings(settings: SLPdfSettings): void {
         this.pdfSettings = settings;
+    }
+
+    setManualIndentWidths(paragraph: string | undefined, inline: string | undefined): void {
+        this.manualFirstLineIndentWidth = normalizeIndentWidth(paragraph, '2em');
+        this.inlineIndentWidth = normalizeIndentWidth(inline, '1em');
     }
 
     /** Set per-export options (scene titles, numbering, corkboard notes). */
@@ -585,6 +594,9 @@ export class ExportService {
     th { background: #f5f5f5; font-weight: 600; }
     .stats { font-size: 11pt; color: #555; margin-bottom: 1em; }
     .no-content { color: #999; font-style: italic; }
+    .sl-manual-first-line-indent { text-indent: ${this.manualFirstLineIndentWidth}; }
+    .sl-manual-no-first-line-indent { text-indent: 0; }
+    .sl-inline-indent-spacer { display: inline-block; width: ${this.inlineIndentWidth}; height: 0; }
     @media print {
         body { padding: 0; }
         h1 { page-break-after: avoid; }
@@ -662,6 +674,7 @@ ${body}
         try {
             await MarkdownRenderer.render(this.app, body, container, scene.filePath, component);
             await this.inlineVaultImages(container, scene);
+            renderManualIndentPreview(container, { paragraph: this.manualFirstLineIndentWidth, inline: this.inlineIndentWidth });
             return container.innerHTML;
         } finally {
             component.unload();
@@ -1197,7 +1210,8 @@ ${body}
         scenes: Scene[],
         scope: ExportScope,
     ): Promise<string> {
-        const settings: SLDocxSettings = this.docxSettings || {
+        const settings: SLDocxSettings = {
+            ...(this.docxSettings || {
             defaultFontFamily: 'Calibri',
             defaultFontSize: 11,
             includeMetadata: false,
@@ -1207,6 +1221,9 @@ ${body}
             pageSize: 'A4',
             chunkingThreshold: 100000,
             enablePreprocessing: false,
+            }),
+            manualFirstLineIndentWidth: this.manualFirstLineIndentWidth,
+            inlineIndentWidth: this.inlineIndentWidth,
         };
 
         const converter = new SLMarkdownToDocxConverter(settings);
@@ -1590,6 +1607,9 @@ ${body}
         margin: 0;
         padding: 0;
     }
+    .sl-manual-first-line-indent { text-indent: ${this.manualFirstLineIndentWidth}; }
+    .sl-manual-no-first-line-indent { text-indent: 0; }
+    .sl-inline-indent-spacer { display: inline-block; width: ${this.inlineIndentWidth}; height: 0; }
     img { max-width: 100%; height: auto; }
     pre { white-space: pre-wrap; overflow-wrap: anywhere; }
     .mermaid { text-align: center; }

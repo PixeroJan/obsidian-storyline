@@ -75,11 +75,6 @@ export class CodexManager {
         this.entriesByCategory.clear();
         const adapter = this.app.vault.adapter;
 
-        // Auto-create the Codex folder for existing projects that don't have one yet
-        if (!await adapter.exists(codexFolder)) {
-            await this.ensureFolder(codexFolder);
-        }
-
         for (const [catId, catDef] of this.categoryDefs) {
             const catMap = new Map<string, CodexEntry>();
             const catFolder = normalizePath(`${codexFolder}/${catDef.folder}`);

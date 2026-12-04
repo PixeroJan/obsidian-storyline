@@ -6,7 +6,7 @@ import type { FilterPreset } from './models/Scene';
 import { SceneManager } from './services/SceneManager';
 import { ArcManager } from './services/ArcManager';
 import { BUILTIN_STATUS_DEFAULT_COLORS, registerBuiltinStatusColors, registerCustomStatuses } from './models/Scene';
-import { MetadataParser, setWriteSceneFieldsAsWikilinks, setWordcountExclusions, setWordcountLocale } from './services/MetadataParser';
+import { MetadataParser, setWriteSceneFieldsAsWikilinks, setWordcountLocale } from './services/MetadataParser';
 import { normalizeStoryLineLocale, tokenizeWords } from './utils/locale';
 import { setActiveTemplatesProvider, setTopLevelMirrorEnabled, mirrorUniversalFieldsToTopLevel, hydrateUniversalFieldsFromTopLevel, isReservedTopLevelKey, type FieldTemplateChange } from './services/FieldTemplateService';
 import {
@@ -53,6 +53,7 @@ import { makeCustomCodexCategory } from './models/Codex';
 import { QuickAddModal } from './components/QuickAddModal';
 import { SceneFilenameSyncModal } from './components/SceneFilenameSyncModal';
 import { ExportModal } from './components/ExportModal';
+import { CodexExportModal } from './components/CodexExportModal';
 import { CommentComposerModal, createScribeCommentMarkup, findCommentSourceOffset } from './components/CommentsPanel';
 import { createCommentEditorExtension } from './services/CommentEditorExtension';
 import { WritingTracker } from './services/WritingTracker';
@@ -68,6 +69,8 @@ import { setupMobileKeyboardHandling } from './components/MobileAdapter';
 import { EditorView } from '@codemirror/view';
 import { getQuotePair } from './utils/locale';
 import { createFocusTextExtension } from './services/FocusTextExtension';
+import { createManualIndentExtension, insertInlineSpacer, refreshManualIndentViews, renderManualIndentPreview, setParagraphIndent } from './services/ManualIndentExtension';
+import { normalizeIndentWidth } from './utils/manualIndent';
 
 function getEventTargetElement(event: Event): Element | null {
     const target = event.target as Node | null;
@@ -137,6 +140,7 @@ export default class SceneCardsPlugin extends Plugin {
         registerBuiltinStatusColors(this.settings.statusColors || {});
         this.applyImageSizingVariables();
         this.applyStatusColorVariables();
+        this.applyManualIndentVariables();
         this.registerEditorExtension(createCommentEditorExtension((editorView, commentId) => {
             let filePath = editorView.dom.closest<HTMLElement>('[data-scene-path]')?.dataset.scenePath || '';
             if (!filePath) {
@@ -154,6 +158,11 @@ export default class SceneCardsPlugin extends Plugin {
             if (!filePath && activeFile?.extension === 'md') filePath = activeFile.path;
             if (filePath) void this.focusCommentInSidebar(filePath, commentId);
         }));
+        this.registerEditorExtension(createManualIndentExtension(() => ({
+            paragraph: this.getManualIndentWidths().paragraph,
+            inline: this.getManualIndentWidths().inline,
+        })));
+        this.registerMarkdownPostProcessor(element => renderManualIndentPreview(element, this.getManualIndentWidths()));
 
         // Convert only newly typed ASCII double quotes in Obsidian's editor.
         // Paste and existing text use their original characters.
@@ -585,6 +594,37 @@ export default class SceneCardsPlugin extends Plugin {
         });
 
         this.addCommand({
+            id: 'export-codex',
+            name: 'Export Codex',
+            callback: () => new CodexExportModal(this).open(),
+        });
+
+        this.addCommand({
+            id: 'indent-first-line',
+            name: 'Indent First Line',
+            editorCallback: (_editor, markdownView) => {
+                const cm = (markdownView as unknown as { editor?: { cm?: EditorView } }).editor?.cm;
+                if (cm) setParagraphIndent(cm, 'indent');
+            },
+        });
+        this.addCommand({
+            id: 'no-first-line-indent',
+            name: 'No First-Line Indent',
+            editorCallback: (_editor, markdownView) => {
+                const cm = (markdownView as unknown as { editor?: { cm?: EditorView } }).editor?.cm;
+                if (cm) setParagraphIndent(cm, 'no-indent');
+            },
+        });
+        this.addCommand({
+            id: 'insert-inline-spacer',
+            name: 'Insert Inline Spacer',
+            editorCallback: (_editor, markdownView) => {
+                const cm = (markdownView as unknown as { editor?: { cm?: EditorView } }).editor?.cm;
+                if (cm) insertInlineSpacer(cm);
+            },
+        });
+
+        this.addCommand({
             id: 'open-help',
             name: 'Open help',
             callback: () => this.openHelp(),
@@ -822,6 +862,13 @@ export default class SceneCardsPlugin extends Plugin {
                 }
             })
         );
+
+        this.registerEvent(this.app.workspace.on('editor-save', (_editor, markdownView) => {
+            const file = markdownView.file;
+            if (file && this.isRelevantStoryLineFile(file.path)) {
+                void MetadataParser.syncDerivedFrontmatter(this.app, file);
+            }
+        }));
 
         this.registerEvent(
             this.app.vault.on('delete', (file) => {
@@ -1347,16 +1394,37 @@ export default class SceneCardsPlugin extends Plugin {
     }
 
     async loadSettings(): Promise<void> {
-        this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+        const storedSettings = await this.loadData();
+        let wordcountPreferencesRemoved = false;
+        if (isRecord(storedSettings)) {
+            for (const key of ['excludeCommentsFromWordcount', 'excludeChecklistFromWordcount', 'excludeCalloutsFromWordcount']) {
+                if (key in storedSettings) {
+                    delete storedSettings[key];
+                    wordcountPreferencesRemoved = true;
+                }
+            }
+        }
+        this.settings = Object.assign({}, DEFAULT_SETTINGS, storedSettings);
+        let indentSettingsMigrated = false;
+        if (isRecord(storedSettings)) {
+            if (typeof storedSettings.tabIndent !== 'string' && typeof storedSettings.manualFirstLineIndentWidth === 'string') {
+                this.settings.tabIndent = storedSettings.manualFirstLineIndentWidth;
+                indentSettingsMigrated = true;
+            }
+            if (typeof storedSettings.inlineWidthMatchesTabIndent !== 'boolean') {
+                this.settings.inlineWidthMatchesTabIndent = true;
+                indentSettingsMigrated = true;
+            }
+            if ('manualFirstLineIndentWidth' in storedSettings) {
+                delete this.settings.manualFirstLineIndentWidth;
+                indentSettingsMigrated = true;
+            }
+        }
+        if (indentSettingsMigrated || wordcountPreferencesRemoved) await this.saveSettings();
         const sectionStateKeysMigrated = migrateSectionStateKeys(this.settings);
         if (sectionStateKeysMigrated) await this.saveSettings();
         // Issue #73 — propagate the wikilink-writer toggle to MetadataParser
         setWriteSceneFieldsAsWikilinks(this.settings.writeFieldsAsWikilinks !== false);
-        // Issue #78 — propagate wordcount-exclusion toggles to MetadataParser
-        setWordcountExclusions({
-            comments: this.settings.excludeCommentsFromWordcount !== false,
-            checklists: this.settings.excludeChecklistFromWordcount === true,
-        });
         setWordcountLocale(normalizeStoryLineLocale(this.settings.defaultProjectLanguage));
         // Migrate any absolute OS paths in extraFolders to vault-relative
         // paths so the vault adapter can find them. Cross-platform safe.
@@ -1411,10 +1479,6 @@ export default class SceneCardsPlugin extends Plugin {
         registerBuiltinStatusColors(this.settings.statusColors || {});
         setWriteSceneFieldsAsWikilinks(this.settings.writeFieldsAsWikilinks !== false);
         setTopLevelMirrorEnabled(this.settings.universalFieldsMirrorTopLevel !== false);
-        setWordcountExclusions({
-            comments: this.settings.excludeCommentsFromWordcount !== false,
-            checklists: this.settings.excludeChecklistFromWordcount === true,
-        });
         setWordcountLocale(normalizeStoryLineLocale(this.sceneManager?.getEffectiveLocale() ?? this.settings.defaultProjectLanguage));
         const toSave: Record<string, unknown> = { ...this.settings };
         if (this._systemMigrationDone) {
@@ -1481,6 +1545,25 @@ export default class SceneCardsPlugin extends Plugin {
                 : defaultColor;
             root.style.setProperty(`--sl-status-${status}`, color);
         }
+    }
+
+    getManualIndentWidths(): { paragraph: string; inline: string } {
+        const tabIndent = this.settings.tabIndent || this.settings.manualFirstLineIndentWidth || '1.5em';
+        return {
+            paragraph: normalizeIndentWidth(tabIndent, '1.5em'),
+            inline: normalizeIndentWidth(
+                this.settings.inlineWidthMatchesTabIndent !== false ? tabIndent : this.settings.inlineIndentWidth,
+                '1.5em',
+            ),
+        };
+    }
+
+    applyManualIndentVariables(): void {
+        const root = activeDocument.documentElement;
+        const widths = this.getManualIndentWidths();
+        root.style.setProperty('--sl-manual-first-line-indent-width', widths.paragraph);
+        root.style.setProperty('--sl-inline-indent-width', widths.inline);
+        refreshManualIndentViews();
     }
 
     /**
@@ -1777,9 +1860,7 @@ export default class SceneCardsPlugin extends Plugin {
     ): Promise<void> {
         try {
             const adapter = this.app.vault.adapter;
-            if (!await adapter.exists(systemFolder)) {
-                await this.app.vault.createFolder(systemFolder);
-            }
+            if (!await adapter.exists(systemFolder)) return;
             const filePath = `${systemFolder}/${filename}`;
             const serialized = JSON.stringify(data, null, 2);
             // Issue #242 — skip the write when the serialized content is
@@ -2128,10 +2209,7 @@ export default class SceneCardsPlugin extends Plugin {
 
             const contents = JSON.stringify(data, null, 2);
 
-            // ensure folder exists
-            if (!await adapter.exists(folder)) {
-                await this.app.vault.createFolder(folder);
-            }
+            if (!await adapter.exists(folder)) return false;
             if (expectedProjectKey && this.sceneManager.activeProject?.filePath !== expectedProjectKey) return false;
 
             await adapter.write(filePath, contents);

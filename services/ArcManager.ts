@@ -223,7 +223,7 @@ export class ArcManager {
 
         const folder = this.getSystemFolder();
         const adapter = this.app.vault.adapter;
-        if (!await adapter.exists(folder)) await this.app.vault.createFolder(folder);
+        if (!await adapter.exists(folder)) return;
         const path = `${folder}/arcs.json`;
         const output = Array.isArray(this.rawRoot)
             ? this.records

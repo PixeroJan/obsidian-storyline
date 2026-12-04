@@ -6,6 +6,19 @@ If StoryLine helps your writing, please consider buying me a coffee. Donations k
 
 [![Donate with PayPal](https://www.paypalobjects.com/en_US/i/btn/btn_donate_LG.gif)](https://www.paypal.com/donate?hosted_button_id=A2N2LE7EUBL3A)
 
+## Version 1.11.17
+
+### Bug Fixes
+
+- **Deleted folders reappearing** - Codex scans and automatic System/ persistence no longer recreate missing folders. Explicit project creation and imports still create their required folders.
+- **Scene count persistence** *(#347)* - Recalculate and persist derived word and character counts when the editor saves a scene, without reintroducing writes during vault-modify processing.
+- **Word-count exclusions** *(#348)* - Always exclude Obsidian comments, checkbox/task lines, and callouts from word and character counts while retaining ordinary blockquotes.
+
+### Improvements
+
+- **Codex export** *(#349)* - Export selected Characters, Worlds, Locations, and Codex categories to a Markdown ZIP with images, a manifest, and field schema.
+- **Manual paragraph indentation** - Add `{s:i}`, `{s:n}`, and `{s:t}` source markers with editor and Reading-view rendering, count exclusion, and DOCX/HTML/PDF export support. A high-priority CodeMirror keymap handles prose Tab before native indentation, while lists and code blocks retain Obsidian's behavior. Width preferences now use Scribe-compatible `tabIndent`, `inlineWidthMatchesTabIndent`, and `inlineIndentWidth` keys.
+
 
 ## Version 1.11.16
 
