@@ -9,6 +9,7 @@
  * or wrap every name in [[wikilinks]].
  */
 
+import { App, normalizePath } from 'obsidian';
 import { CharacterManager } from './CharacterManager';
 import { LocationManager } from './LocationManager';
 import { CodexManager } from './CodexManager';
@@ -46,42 +47,19 @@ export interface EntityReference {
     codexCategory?: string;
 }
 
-/**
- * Issue #228 — common title words that should NOT be auto-aliased as a
- * first name. When a character's name starts with one of these (e.g.
- * "Lady of Dreams", "Lord Blackwood", "Sir Galahad"), the first word is a
- * title, not a first name, and auto-aliasing it would tag the character
- * in every scene that uses the title word.
- */
-const TITLE_WORDS = new Set([
-    'lady', 'lord', 'sir', 'dame', 'madam', 'madame', 'mister', 'mr', 'mrs',
-    'ms', 'dr', 'doctor', 'professor', 'prof', 'captain', 'cap', 'lieutenant',
-    'lt', 'sergeant', 'sgt', 'general', 'gen', 'colonel', 'col', 'major',
-    'maj', 'admiral', 'adm', 'commander', 'cmdr', 'king', 'queen', 'prince',
-    'princess', 'duke', 'duchess', 'earl', 'count', 'countess', 'baron',
-    'baroness', 'marquis', 'marchioness', 'emperor', 'empress', 'pope',
-    'father', 'mother', 'sister', 'brother', 'reverend', 'rev', 'saint',
-    'st', 'elder', 'master', 'mistress', 'sheriff', 'deputy', 'officer',
-    'agent', 'director', 'president', 'senator', 'judge', 'justice',
-]);
-
-/**
- * Issue #228 — connector words that indicate a descriptive phrase rather
- * than a "[FirstName] [LastName]" pattern. When the second word of a name
- * is one of these (e.g. "Lady **of** Dreams", "Keeper **of** the Keys"),
- * the first word is not a first name and should not be auto-aliased.
- */
-const CONNECTOR_WORDS = new Set([
-    'of', 'the', 'de', 'la', 'le', 'du', 'von', 'van', 'der', 'den', 'das',
-    'di', 'da', 'del', 'della', 'des', 'du', 'el', 'al', 'bin', 'ibn',
-    'from', 'in', 'on', 'at', 'for', 'to', 'and',
-]);
+interface IndexedEntityTarget {
+    name: string;
+    type: 'character' | 'location' | 'codex';
+    filePath: string;
+    codexCategory?: string;
+}
 
 /**
  * Scans scene body text for [[wikilinks]] and plain-text name mentions,
  * then classifies them.
  */
 export class LinkScanner {
+    private app: App;
     /** Cache keyed by scene filePath → scan result */
     private cache: Map<string, LinkScanResult> = new Map();
     /** Cache keyed by scene filePath → the Scene object itself, so
@@ -134,7 +112,8 @@ export class LinkScanner {
     /** Last-used manual aliases (stored so internal calls can reuse them) */
     private lastManualAliases?: Record<string, string>;
 
-    constructor(characterManager: CharacterManager, locationManager: LocationManager) {
+    constructor(app: App, characterManager: CharacterManager, locationManager: LocationManager) {
+        this.app = app;
         this.characterManager = characterManager;
         this.locationManager = locationManager;
     }
@@ -275,58 +254,24 @@ export class LinkScanner {
             if (rule.caseSensitive) this.codexCaseSensitiveNames.push(originalName);
         };
 
-        // Count first-name occurrences to avoid ambiguous auto-aliases
-        const firstNameCount = new Map<string, number>();
         for (const c of this.characterManager.getAllCharacters()) {
-            const first = c.name.split(/\s+/)[0]?.toLowerCase();
-            if (first) firstNameCount.set(first, (firstNameCount.get(first) || 0) + 1);
-        }
-
-        for (const c of this.characterManager.getAllCharacters()) {
-            const nameLower = c.name.toLowerCase();
+            const canonical = c.name.trim();
+            const nameLower = canonical.toLowerCase();
             this.charNames.add(nameLower);
-            this.charCanonical.set(nameLower, c.name);
+            this.charCanonical.set(nameLower, canonical);
 
             // Issue #228 — Linking & Matching rules for characters.
             const cRule = buildRule(c as unknown as Record<string, unknown>);
-            registerRule(nameLower, c.name, cRule);
+            registerRule(nameLower, canonical, cRule);
 
-            // Auto-add first name as alias (only if unique across characters).
-            // Issue #228 — skip the auto-alias when the first word is a title
-            // (Lady, Lord, Sir, …) or when the name is a descriptive phrase
-            // ("Lady of Dreams", "Keeper of the Keys"). These aren't first
-            // names and auto-aliasing them causes false positives in every
-            // scene that uses the title word.
-            const firstName = c.name.split(/\s+/)[0]?.toLowerCase();
-            const nameWords = c.name.split(/\s+/);
-            const secondWord = nameWords[1]?.toLowerCase();
-            const isTitleOrPhrase =
-                TITLE_WORDS.has(firstName) ||
-                (secondWord && CONNECTOR_WORDS.has(secondWord));
-            if (
-                firstName &&
-                firstName !== nameLower &&
-                (firstNameCount.get(firstName) || 0) <= 1 &&
-                !isTitleOrPhrase
-            ) {
-                this.charNames.add(firstName);
-                this.charCanonical.set(firstName, c.name);
-                // Issue #228 — always register original casing so the
-                // case-sensitive regex can use it when a rule exists.
-                registerRule(firstName, c.name.split(/\s+/)[0], cRule);
-            }
-
-            if ((c as unknown as Record<string, unknown>).nickname) {
-                // Support comma-, semicolon-, and line-separated nicknames
-                const nicknames = String((c as unknown as Record<string, unknown>).nickname)
-                    .split(/[,;\n]/)
-                    .map((n: string) => n.trim())
-                    .filter(Boolean);
-                for (const nick of nicknames) {
-                    const nickLower = nick.toLowerCase();
-                    this.charNames.add(nickLower);
-                    this.charCanonical.set(nickLower, c.name);
-                    registerRule(nickLower, nick, cRule);
+            for (const source of [c.nickname, c.aliases]) {
+                if (!source) continue;
+                const aliases = source.split(/[,;\n]/).map(value => value.trim()).filter(Boolean);
+                for (const alias of aliases) {
+                    const aliasLower = alias.toLowerCase();
+                    this.charNames.add(aliasLower);
+                    this.charCanonical.set(aliasLower, canonical);
+                    registerRule(aliasLower, alias, cRule);
                 }
             }
         }
@@ -799,7 +744,8 @@ export class LinkScanner {
 
         // Scan codex entries
         if (this.codexManager) {
-            for (const entry of this.codexManager.getAllEntries()) {
+            const codexEntries = this.codexManager.getAllEntries();
+            for (const entry of codexEntries) {
                 const textParts: string[] = [];
                 // Gather all string values from the entry
                 for (const [key, val] of Object.entries(entry)) {
@@ -812,6 +758,58 @@ export class LinkScanner {
                 if (entry.notes) textParts.push(entry.notes);
                 const codexCat = entry.type || undefined;
                 addRefs(entry.name, 'codex', entry.filePath, textParts.join('\n'), codexCat);
+            }
+
+        }
+
+        const codexEntries = this.codexManager?.getAllEntries() ?? [];
+        const indexedEntities: Array<{
+            name: string;
+            type: EntityReference['type'];
+            filePath: string;
+            codexCategory?: string;
+        }> = [
+            ...this.characterManager.getAllCharacters().map(character => ({
+                name: character.name,
+                type: 'character' as const,
+                filePath: character.filePath,
+            })),
+            ...this.locationManager.getAllLocations().map(location => ({
+                name: location.name,
+                type: 'location' as const,
+                filePath: location.filePath,
+            })),
+            ...this.locationManager.getAllWorlds().map(world => ({
+                name: world.name,
+                type: 'location' as const,
+                filePath: world.filePath,
+            })),
+            ...codexEntries.map(entry => ({
+                name: entry.name,
+                type: 'codex' as const,
+                filePath: entry.filePath,
+                codexCategory: entry.type || undefined,
+            })),
+        ];
+        const entitiesByPath = new Map(
+            indexedEntities.map(entity => [normalizePath(entity.filePath), entity]),
+        );
+        for (const source of indexedEntities) {
+            const outgoing = this.app.metadataCache.resolvedLinks[normalizePath(source.filePath)] ?? {};
+            for (const targetPath of Object.keys(outgoing)) {
+                const target = entitiesByPath.get(normalizePath(targetPath));
+                if (!target || normalizePath(target.filePath) === normalizePath(source.filePath)) continue;
+                const key = target.name.toLowerCase();
+                if (!index.has(key)) index.set(key, []);
+                const refs = index.get(key)!;
+                if (!refs.some(ref => normalizePath(ref.filePath) === normalizePath(source.filePath))) {
+                    refs.push({
+                        name: source.name,
+                        type: source.type,
+                        filePath: source.filePath,
+                        codexCategory: source.codexCategory,
+                    });
+                }
             }
         }
 
@@ -849,6 +847,83 @@ export class LinkScanner {
         }
 
         return index;
+    }
+
+    /** Build the reference index keyed by normalized target file path. */
+    buildEntityPathIndex(): Map<string, EntityReference[]> {
+        const nameIndex = this.buildEntityIndex();
+        const targets: IndexedEntityTarget[] = [
+            ...this.characterManager.getAllCharacters().map(character => ({
+                name: character.name,
+                type: 'character' as const,
+                filePath: character.filePath,
+            })),
+            ...this.locationManager.getAllLocations().map(location => ({
+                name: location.name,
+                type: 'location' as const,
+                filePath: location.filePath,
+            })),
+            ...this.locationManager.getAllWorlds().map(world => ({
+                name: world.name,
+                type: 'location' as const,
+                filePath: world.filePath,
+            })),
+            ...(this.codexManager?.getAllEntries() ?? []).map(entry => ({
+                name: entry.name,
+                type: 'codex' as const,
+                filePath: entry.filePath,
+                codexCategory: entry.type || undefined,
+            })),
+        ];
+        const targetsByName = new Map<string, IndexedEntityTarget[]>();
+        for (const target of targets) {
+            const key = target.name.toLowerCase();
+            const matchingTargets = targetsByName.get(key) ?? [];
+            matchingTargets.push(target);
+            targetsByName.set(key, matchingTargets);
+        }
+
+        const pathIndex = new Map<string, EntityReference[]>();
+        for (const target of targets) {
+            const targetKey = target.name.toLowerCase();
+            const sameNameTargets = targetsByName.get(targetKey) ?? [];
+            const references = nameIndex.get(targetKey) ?? [];
+            if (sameNameTargets.length < 2) {
+                pathIndex.set(normalizePath(target.filePath), references);
+                continue;
+            }
+
+            const filteredReferences = references.filter(reference => {
+                const sourcePath = normalizePath(reference.filePath);
+                const outgoing = this.app.metadataCache.resolvedLinks[sourcePath] ?? {};
+                const explicitlyLinkedTargets = sameNameTargets.filter(candidate =>
+                    Object.prototype.hasOwnProperty.call(outgoing, normalizePath(candidate.filePath)),
+                );
+                if (explicitlyLinkedTargets.length > 0) {
+                    return explicitlyLinkedTargets.some(candidate =>
+                        normalizePath(candidate.filePath) === normalizePath(target.filePath),
+                    );
+                }
+
+                if (reference.type === 'scene') {
+                    const scene = this.sceneCache.get(sourcePath);
+                    const linkedCategories = Object.entries(scene?.codexLinks ?? {})
+                        .filter(([, names]) => Array.isArray(names)
+                            && names.some(name => name.toLowerCase() === targetKey))
+                        .map(([category]) => category);
+                    if (linkedCategories.length > 0) {
+                        return target.type === 'codex'
+                            && !!target.codexCategory
+                            && linkedCategories.includes(target.codexCategory);
+                    }
+                }
+
+                // Plain-text names and tags do not identify a file path.
+                return true;
+            });
+            pathIndex.set(normalizePath(target.filePath), filteredReferences);
+        }
+        return pathIndex;
     }
 
     // ── Codex change detection ─────────────────────────

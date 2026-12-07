@@ -15,7 +15,9 @@
 import { App, Menu, Modal, Notice, Setting, setIcon } from 'obsidian';
 import { attachTooltip } from './Tooltip';
 import { openConfirmModal } from './ConfirmModal';
+import { pickVaultFolder } from './FolderPicker';
 import { getVaultMarkdownFiles } from '../utils/vault';
+import { displayFolderSourceValue, serializeFolderSourceValue } from '../services/FieldTemplateService';
 
 /** Composite-key separator used to namespace fields inside custom sections. */
 export const CUSTOM_SECTION_KEY_SEP = ' :: ';
@@ -25,7 +27,8 @@ export const CUSTOM_SECTION_KEY_SEP = ' :: ';
  * field template types so users get the same set of widgets they're already
  * familiar with from the universal fields feature.
  */
-export type CustomFieldType = 'text' | 'textarea' | 'dropdown' | 'multi-select' | 'checkbox';
+export type CustomFieldType = 'text' | 'textarea' | 'dropdown' | 'multi-select' | 'checkbox' | 'number';
+export type CustomFieldValue = string | number | boolean | string[];
 
 /**
  * Rich field definition stored inside a custom section. Legacy data may
@@ -43,6 +46,8 @@ export interface CustomFieldDef {
     options?: string[];
     /** Optional vault folder path whose note names are used as selectable options. */
     folderSource?: string;
+    /** When enabled, selected folder options are persisted as wikilinks. */
+    linkTarget?: 'folder';
 }
 
 /**
@@ -51,6 +56,14 @@ export interface CustomFieldDef {
  * always work with a `CustomFieldDef`.
  */
 export type CustomFieldEntry = string | CustomFieldDef;
+type CustomFieldEntryInput = string | {
+    name: string;
+    type?: string;
+    placeholder?: string;
+    options?: string[];
+    folderSource?: string;
+    linkTarget?: 'folder';
+};
 
 export interface CustomSection {
     title: string;
@@ -67,14 +80,19 @@ export interface CustomSection {
 }
 
 /** Normalise any legacy bare-string entry to a {@link CustomFieldDef}. */
-export function normalizeField(entry: CustomFieldEntry): CustomFieldDef {
+export function normalizeField(entry: CustomFieldEntryInput): CustomFieldDef {
     if (typeof entry === 'string') return { name: entry, type: 'text' };
+    const type = entry.type;
     return {
         name: entry.name,
-        type: entry.type ?? 'text',
+        type: type === 'text' || type === 'textarea' || type === 'dropdown'
+            || type === 'multi-select' || type === 'checkbox' || type === 'number'
+            ? type
+            : 'text',
         placeholder: entry.placeholder,
         options: entry.options,
         folderSource: entry.folderSource,
+        linkTarget: entry.linkTarget,
     };
 }
 
@@ -83,7 +101,7 @@ export function fieldName(entry: CustomFieldEntry): string {
     return typeof entry === 'string' ? entry : entry.name;
 }
 
-export interface CustomSectionsHost<TDraft extends { custom?: Record<string, string> }> {
+export interface CustomSectionsHost<TDraft extends { custom?: Record<string, CustomFieldValue> }> {
     app: App;
     draft: TDraft;
     /**
@@ -165,7 +183,7 @@ export function isCustomSectionKey(key: string): boolean {
 /**
  * Ensure draft.custom has entries for every section field. Idempotent.
  */
-function seedDraftCustom<T extends { custom?: Record<string, string> }>(
+function seedDraftCustom<T extends { custom?: Record<string, CustomFieldValue> }>(
     host: CustomSectionsHost<T>
 ): void {
     const { draft, sections } = host;
@@ -184,7 +202,7 @@ function seedDraftCustom<T extends { custom?: Record<string, string> }>(
  * indexed by slot (0..builtinCount inclusive) where each entry is the list of
  * `CustomSection`s at that slot, in their array order.
  */
-function bucketBySlot<T extends { custom?: Record<string, string> }>(
+function bucketBySlot<T extends { custom?: Record<string, CustomFieldValue> }>(
     host: CustomSectionsHost<T>
 ): CustomSection[][] {
     const buckets: CustomSection[][] = [];
@@ -200,7 +218,7 @@ function bucketBySlot<T extends { custom?: Record<string, string> }>(
  * Move a section one step earlier in the interleaved order (slot+slot-internal).
  * Returns true if the move was applied.
  */
-function moveSectionUp<T extends { custom?: Record<string, string> }>(sec: CustomSection, host: CustomSectionsHost<T>): boolean {
+function moveSectionUp<T extends { custom?: Record<string, CustomFieldValue> }>(sec: CustomSection, host: CustomSectionsHost<T>): boolean {
     const builtinCount = host.builtinSectionCount;
     const buckets = bucketBySlot(host);
     const slot = effectivePosition(sec, builtinCount);
@@ -227,7 +245,7 @@ function moveSectionUp<T extends { custom?: Record<string, string> }>(sec: Custo
 /**
  * Move a section one step later. Returns true if applied.
  */
-function moveSectionDown<T extends { custom?: Record<string, string> }>(sec: CustomSection, host: CustomSectionsHost<T>): boolean {
+function moveSectionDown<T extends { custom?: Record<string, CustomFieldValue> }>(sec: CustomSection, host: CustomSectionsHost<T>): boolean {
     const builtinCount = host.builtinSectionCount;
     const buckets = bucketBySlot(host);
     const slot = effectivePosition(sec, builtinCount);
@@ -249,7 +267,7 @@ function moveSectionDown<T extends { custom?: Record<string, string> }>(sec: Cus
 }
 
 /** True if `sec` is the very first section in interleaved order. */
-function isFirstSection<T extends { custom?: Record<string, string> }>(sec: CustomSection, host: CustomSectionsHost<T>): boolean {
+function isFirstSection<T extends { custom?: Record<string, CustomFieldValue> }>(sec: CustomSection, host: CustomSectionsHost<T>): boolean {
     if (effectivePosition(sec, host.builtinSectionCount) !== 0) return false;
     // Slot 0 — only first iff host has zero built-ins AND sec is index 0 of slot 0.
     if (host.builtinSectionCount > 0) return false;
@@ -258,7 +276,7 @@ function isFirstSection<T extends { custom?: Record<string, string> }>(sec: Cust
 }
 
 /** True if `sec` is the very last section in interleaved order. */
-function isLastSection<T extends { custom?: Record<string, string> }>(sec: CustomSection, host: CustomSectionsHost<T>): boolean {
+function isLastSection<T extends { custom?: Record<string, CustomFieldValue> }>(sec: CustomSection, host: CustomSectionsHost<T>): boolean {
     const builtinCount = host.builtinSectionCount;
     if (effectivePosition(sec, builtinCount) !== builtinCount) return false;
     const buckets = bucketBySlot(host);
@@ -280,7 +298,7 @@ function isLastSection<T extends { custom?: Record<string, string> }>(sec: Custo
  *     }
  *     renderAddCustomSectionButton(parent, host);
  */
-export function renderCustomSectionsAtSlot<T extends { custom?: Record<string, string> }>(
+export function renderCustomSectionsAtSlot<T extends { custom?: Record<string, CustomFieldValue> }>(
     container: HTMLElement,
     host: CustomSectionsHost<T>,
     slot: number
@@ -296,7 +314,7 @@ export function renderCustomSectionsAtSlot<T extends { custom?: Record<string, s
 /**
  * Render the "+ Add custom section" button (placed once, at the bottom).
  */
-export function renderAddCustomSectionButton<T extends { custom?: Record<string, string> }>(
+export function renderAddCustomSectionButton<T extends { custom?: Record<string, CustomFieldValue> }>(
     container: HTMLElement,
     host: CustomSectionsHost<T>
 ): void {
@@ -329,7 +347,7 @@ export function renderAddCustomSectionButton<T extends { custom?: Record<string,
  * Hosts that want true interleaving should use `renderCustomSectionsAtSlot`
  * between their built-in render calls.
  */
-export function renderCustomSections<T extends { custom?: Record<string, string> }>(
+export function renderCustomSections<T extends { custom?: Record<string, CustomFieldValue> }>(
     container: HTMLElement,
     host: CustomSectionsHost<T>
 ): void {
@@ -344,7 +362,7 @@ export function renderCustomSections<T extends { custom?: Record<string, string>
  * Render a single custom section (header + body + add-field row).
  * Used internally by `renderCustomSectionsAtSlot`.
  */
-function renderOneSection<T extends { custom?: Record<string, string> }>(
+function renderOneSection<T extends { custom?: Record<string, CustomFieldValue> }>(
     container: HTMLElement,
     host: CustomSectionsHost<T>,
     sec: CustomSection
@@ -503,7 +521,28 @@ function renderOneSection<T extends { custom?: Record<string, string> }>(
             // Render the input element appropriate for the field's type.
             // Mirrors the universal field renderers so users get the same
             // widgets they're used to from `AddFieldModal`.
-            const currentValue = (draft.custom && draft.custom[key]) || '';
+            const rawValue = draft.custom?.[key];
+            const displayValue = def.folderSource
+                && (def.type === 'dropdown' || def.type === 'multi-select')
+                ? displayFolderSourceValue(rawValue)
+                : rawValue;
+            const currentValue = Array.isArray(displayValue)
+                ? displayValue.join(', ')
+                : typeof displayValue === 'string'
+                    ? displayValue
+                    : typeof displayValue === 'number' || typeof displayValue === 'boolean'
+                        ? String(displayValue)
+                        : '';
+            const storeValue = (value: CustomFieldValue): CustomFieldValue =>
+                def.linkTarget === 'folder' && def.folderSource
+                    ? serializeFolderSourceValue(
+                        app,
+                        def.type === 'multi-select' && typeof value === 'string'
+                            ? value.split(',').map(item => item.trim()).filter(Boolean)
+                            : value,
+                        def.folderSource,
+                    ) as CustomFieldValue
+                    : value;
             const placeholderHint = def.placeholder || `Value for ${fname}`;
             switch (def.type) {
                 case 'textarea': {
@@ -533,7 +572,7 @@ function renderOneSection<T extends { custom?: Record<string, string> }>(
                     }
                     sel.addEventListener('change', () => {
                         if (!draft.custom) draft.custom = {};
-                        draft.custom[key] = sel.value;
+                        draft.custom[key] = storeValue(sel.value);
                         host.scheduleSave(draft);
                     });
                     break;
@@ -573,13 +612,14 @@ function renderOneSection<T extends { custom?: Record<string, string> }>(
                         suggestList.empty();
                         suggestList.removeClass('is-hidden');
                         for (const m of matches) {
-                            const item = suggestList.createDiv('codex-custom-multi-suggest-item', { text: m });
+                            const item = suggestList.createDiv('codex-custom-multi-suggest-item');
+                            item.setText(m);
                             item.addEventListener('click', (ev) => {
                                 ev.stopPropagation();
                                 if (!values.includes(m)) {
                                     values.push(m);
                                     if (!draft.custom) draft.custom = {};
-                                    draft.custom[key] = values.join(', ');
+                                    draft.custom[key] = storeValue(values.join(', '));
                                     host.scheduleSave(draft);
                                     renderPills();
                                 }
@@ -627,7 +667,7 @@ function renderOneSection<T extends { custom?: Record<string, string> }>(
                             if (!values.includes(v)) {
                                 values.push(v);
                                 if (!draft.custom) draft.custom = {};
-                                draft.custom[key] = values.join(', ');
+                                draft.custom[key] = storeValue(values.join(', '));
                                 host.scheduleSave(draft);
                                 renderPills();
                             }
@@ -647,7 +687,7 @@ function renderOneSection<T extends { custom?: Record<string, string> }>(
                             x.addEventListener('click', () => {
                                 values.splice(i, 1);
                                 if (!draft.custom) draft.custom = {};
-                                draft.custom[key] = values.join(', ');
+                                draft.custom[key] = storeValue(values.join(', '));
                                 host.scheduleSave(draft);
                                 renderPills();
                             });
@@ -665,6 +705,22 @@ function renderOneSection<T extends { custom?: Record<string, string> }>(
                     cb.addEventListener('change', () => {
                         if (!draft.custom) draft.custom = {};
                         draft.custom[key] = cb.checked ? 'true' : 'false';
+                        host.scheduleSave(draft);
+                    });
+                    break;
+                }
+                case 'number': {
+                    const input = row.createEl('input', {
+                        cls: fieldInputLabel,
+                        attr: { type: 'number', placeholder: placeholderHint, step: 'any' },
+                    });
+                    input.value = currentValue;
+                    input.addEventListener('input', () => {
+                        if (!draft.custom) draft.custom = {};
+                        const trimmed = input.value.trim();
+                        const parsed = trimmed === '' ? undefined : Number(trimmed);
+                        if (parsed === undefined || !Number.isFinite(parsed)) delete draft.custom[key];
+                        else draft.custom[key] = parsed;
                         host.scheduleSave(draft);
                     });
                     break;
@@ -717,6 +773,7 @@ function renderOneSection<T extends { custom?: Record<string, string> }>(
                         placeholder: result.placeholder,
                         options: result.options,
                         folderSource: result.folderSource,
+                        linkTarget: result.linkTarget,
                     };
                     host.persistSections();
                     host.scheduleSave(draft);
@@ -835,6 +892,7 @@ function renderOneSection<T extends { custom?: Record<string, string> }>(
                     placeholder: result.placeholder,
                     options: result.options,
                     folderSource: result.folderSource,
+                    linkTarget: result.linkTarget,
                 });
                 if (!draft.custom) draft.custom = {};
                 draft.custom[compositeKey(sec.title, trimmed)] = '';
@@ -931,7 +989,10 @@ export class AddSectionFieldModal extends Modal {
         let placeholder = this.existing?.placeholder ?? '';
         let optionsCsv = (this.existing?.options ?? []).join(', ');
         let folderSource = this.existing?.folderSource ?? '';
+        let linkTarget = this.existing?.linkTarget === 'folder';
+        let refreshLinkTargetVisibility = () => {};
         let nameInput: HTMLInputElement | null = null;
+        let folderSourceInput: HTMLInputElement | null = null;
 
         new Setting(this.contentEl)
             .setName('Field name')
@@ -961,6 +1022,7 @@ export class AddSectionFieldModal extends Modal {
                 dd.addOption('dropdown', 'Dropdown');
                 dd.addOption('multi-select', 'Multi-select (tags)');
                 dd.addOption('checkbox', 'Checkbox (yes/no)');
+                dd.addOption('number', 'Number');
                 dd.setValue(type);
                 dd.onChange(v => {
                     type = v as CustomFieldType;
@@ -980,7 +1042,10 @@ export class AddSectionFieldModal extends Modal {
         const optionsContainer = this.contentEl.createDiv();
         const refreshOptionsRow = () => {
             optionsContainer.empty();
-            if (type !== 'dropdown' && type !== 'multi-select') return;
+            if (type !== 'dropdown' && type !== 'multi-select') {
+                refreshLinkTargetVisibility();
+                return;
+            }
             new Setting(optionsContainer)
                 .setName('Options')
                 .setDesc('Comma-separated list of choices.')
@@ -991,15 +1056,44 @@ export class AddSectionFieldModal extends Modal {
                     ta.inputEl.rows = 2;
                 });
             new Setting(optionsContainer)
-                .setName('Folder source (optional)')
-                .setDesc('Vault folder path whose note names become selectable options.')
+                .setName('Selectable notes folder (optional)')
+                .setDesc('Vault folder whose Markdown notes become selectable entries.')
                 .addText(text => {
                     text.setPlaceholder('E.g. World/traits');
                     text.setValue(folderSource);
-                    text.onChange(v => { folderSource = v.trim(); });
-                });
+                    text.onChange(v => {
+                        folderSource = v.trim();
+                        refreshLinkTargetVisibility();
+                    });
+                    folderSourceInput = text.inputEl;
+                })
+                .addButton(button => button
+                    .setIcon('folder-open')
+                    .setTooltip('Browse vault folders')
+                    .onClick(() => {
+                        pickVaultFolder(this.app, path => {
+                            folderSource = path;
+                            if (folderSourceInput) folderSourceInput.value = path;
+                            refreshLinkTargetVisibility();
+                        });
+                    }));
+            refreshLinkTargetVisibility();
         };
         refreshOptionsRow();
+
+        const linkTargetSetting = new Setting(this.contentEl)
+            .setName('Link selected notes')
+            .setDesc('Save each selected note as an Obsidian wikilink. The folder only supplies the choices; the link points to the note.')
+            .addToggle(toggle => {
+                toggle.setValue(linkTarget);
+                toggle.onChange(value => { linkTarget = value; });
+            });
+        refreshLinkTargetVisibility = () => {
+            const enabled = (type === 'dropdown' || type === 'multi-select') && !!folderSource.trim();
+            linkTargetSetting.settingEl.style.display = enabled ? '' : 'none';
+            if (!enabled) linkTarget = false;
+        };
+        refreshLinkTargetVisibility();
 
         new Setting(this.contentEl)
             .addButton(btn => btn
@@ -1020,6 +1114,7 @@ export class AddSectionFieldModal extends Modal {
                 placeholder: placeholder.trim() || undefined,
                 options: opts && opts.length > 0 ? opts : undefined,
                 folderSource: source || undefined,
+                linkTarget: linkTarget && source ? 'folder' : undefined,
             };
         }
         this.submit = () => {

@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unnecessary-type-assertion -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
 import { Character, CharacterRelation, CharacterRelationCategory, CHARACTER_FIELD_KEYS, LEGACY_RELATION_FIELDS_TO_CLEAN, normalizeCharacterRelations, normalizeRelationHistory, normalizeRoleEntries } from '../models/Character';
-import { hydrateUniversalFieldsFromTopLevel, mirrorUniversalFieldsToTopLevel } from './FieldTemplateService';
+import { hydrateUniversalFieldsFromTopLevel, mirrorUniversalFieldsToTopLevel, normalizeLinkedUniversalFields, serializeLinkedUniversalFields } from './FieldTemplateService';
 import { App, TFile, normalizePath, parseYaml, stringifyYaml } from 'obsidian';
 import { coerceString } from '../utils/narrow';
 import { MetadataParser, toWikilink } from './MetadataParser';
@@ -91,6 +91,10 @@ export class CharacterManager {
         );
     }
 
+    getAllCharactersForRelationships(): Character[] {
+        return Array.from(this.characters.values());
+    }
+
     /**
      * Get a character by file path.
      */
@@ -99,20 +103,18 @@ export class CharacterManager {
     }
 
     /**
-     * Find a character by name (case-insensitive).
-     * Checks full name, nickname(s), and first name.
+     * Find a character by canonical name or an explicitly stored alias.
      */
     findByName(name: string): Character | undefined {
         const lower = MetadataParser.cleanWikilink(name)?.toLowerCase() || name.trim().toLowerCase();
         const canonical = this.buildAliasMap().get(lower);
-        return this.getAllCharacters().find(char => char.name.toLowerCase() === (canonical || lower));
+        return this.getAllCharacters().find(char => char.name.toLowerCase() === (canonical?.toLowerCase() || lower));
     }
 
     /**
      * Build a map from lowercased alias → canonical character name (display casing).
-     * Aliases include: full name, each comma-separated nickname, the first
-     * word of the full name (only if it's unique — i.e. no other character
-     * shares the same first name), and any manual aliases passed in.
+     * Aliases include the canonical name, explicit nickname and aliases fields,
+     * and any manual aliases passed in.
      *
      * @param manualAliases  Optional user-defined alias → canonical mappings
      *                       (from plugin settings.characterAliases).
@@ -124,41 +126,32 @@ export class CharacterManager {
         const aliasMap = new Map<string, string>();
         const allChars = sourceCharacters;
 
-        // Count first-name usage to avoid ambiguity
-        const firstNameCount = new Map<string, number>();
-        for (const char of allChars) {
-            const first = char.name.split(/\s+/)[0]?.toLowerCase();
-            if (first) firstNameCount.set(first, (firstNameCount.get(first) || 0) + 1);
-        }
-
         // Register every canonical profile first so a nickname-named duplicate
         // cannot overwrite the canonical target when aliases are applied.
         for (const char of allChars) {
-            aliasMap.set(char.name.toLowerCase(), char.name);
+            const canonical = char.name.trim();
+            if (canonical) aliasMap.set(canonical.toLowerCase(), canonical);
         }
 
         for (const char of allChars) {
-            const canonical = char.name;
-
-            // Nicknames
-            if (char.nickname) {
-                const nicks = char.nickname.split(/[,;\n]/).map(n => n.trim()).filter(Boolean);
-                for (const nick of nicks) {
-                    aliasMap.set(nick.toLowerCase(), canonical);
+            const canonical = char.name.trim();
+            for (const source of [char.nickname, char.aliases]) {
+                if (!source) continue;
+                const aliases = source.split(/[,;\n]/).map(value => value.trim()).filter(Boolean);
+                for (const alias of aliases) {
+                    aliasMap.set(alias.toLowerCase(), canonical);
                 }
-            }
-
-            // First name (only if unique across all characters)
-            const first = canonical.split(/\s+/)[0];
-            if (first && (firstNameCount.get(first.toLowerCase()) || 0) <= 1) {
-                aliasMap.set(first.toLowerCase(), canonical);
             }
         }
 
         // Apply manual aliases (these always win over auto-detected ones)
         if (manualAliases) {
             for (const [alias, canonical] of Object.entries(manualAliases)) {
-                aliasMap.set(alias.toLowerCase(), canonical);
+                const normalizedAlias = alias.trim();
+                const normalizedCanonical = canonical.trim();
+                if (normalizedAlias && normalizedCanonical) {
+                    aliasMap.set(normalizedAlias.toLowerCase(), normalizedCanonical);
+                }
             }
         }
 
@@ -245,6 +238,7 @@ export class CharacterManager {
         const fm: Record<string, unknown> = { ...existingFm };
         fm.type = 'character';
         fm.name = character.name;
+        if (character.entityId) fm.entityId = character.entityId;
         fm.modified = new Date().toISOString().split('T')[0];
         if (character.created) fm.created = character.created;
 
@@ -260,9 +254,6 @@ export class CharacterManager {
                 delete fm[key]; // Remove empty fields to keep frontmatter clean
             }
         }
-        const aliases = this.parseStringList(character.nickname);
-        if (aliases?.length) fm.aliases = aliases;
-        else if (character.nickname === undefined || character.nickname === '') delete fm.aliases;
         // Clean up legacy keys
         delete fm['coreBeliefs'];
         delete fm['romanticHistory'];
@@ -280,13 +271,14 @@ export class CharacterManager {
         }
 
         // Universal fields (values from field-templates)
-        if (character.universalFields && Object.keys(character.universalFields).length > 0) {
-            fm.universalFields = character.universalFields;
+        const universalFields = serializeLinkedUniversalFields(this.app, character.universalFields);
+        if (universalFields && Object.keys(universalFields).length > 0) {
+            fm.universalFields = universalFields;
         } else {
             delete fm.universalFields;
         }
         // Issue #71 — mirror to top-level YAML keys for templates that opt in
-        mirrorUniversalFieldsToTopLevel(fm, character.universalFields);
+        mirrorUniversalFieldsToTopLevel(fm, universalFields);
 
         // Write notes to body
         const finalBody = character.notes ?? body;
@@ -379,12 +371,14 @@ export class CharacterManager {
 
         const character: Character = {
             filePath,
+            entityId: typeof safeFm.entityId === 'string' ? safeFm.entityId : undefined,
             type: 'character',
             name: safeFm.name || basename,
             tagline: safeFm.tagline,
             image: safeFm.image,
             gallery: this.parseGallery(safeFm.gallery),
-            nickname: safeFm.nickname || this.parseStringList(safeFm.aliases)?.join(', '),
+            nickname: typeof safeFm.nickname === 'string' ? safeFm.nickname : undefined,
+            aliases: this.parseStringList(safeFm.aliases)?.join(', '),
             age: safeFm.age != null ? String(safeFm.age) : undefined,
             role: safeFm.role,
             roles: normalizeRoleEntries(safeFm.roles),
@@ -421,17 +415,17 @@ export class CharacterManager {
             // These were written by saveCharacter (via CHARACTER_FIELD_KEYS)
             // but never read back, so the UI reverted to defaults on reload.
             entryType: safeFm.entryType,
-            caseSensitive: safeFm.caseSensitive === true || safeFm.caseSensitive === 'true',
+            caseSensitive: safeFm.caseSensitive === true || String(safeFm.caseSensitive).trim().toLowerCase() === 'true',
             excludeTerms: typeof safeFm.excludeTerms === 'string' ? safeFm.excludeTerms : undefined,
             custom: safeFm.custom && typeof safeFm.custom === 'object'
                 ? (safeFm.custom as Record<string, string>)
                 : undefined,
-            universalFields: hydrateUniversalFieldsFromTopLevel(
+            universalFields: normalizeLinkedUniversalFields(hydrateUniversalFieldsFromTopLevel(
                 safeFm,
                 safeFm.universalFields && typeof safeFm.universalFields === 'object'
                     ? (safeFm.universalFields as Record<string, string | string[]>)
                     : undefined,
-            ) as Record<string, string | string[]> | undefined,
+            )) as Record<string, string | string[]> | undefined,
             created: safeFm.created,
             modified: safeFm.modified,
             notes: body || undefined,
@@ -488,11 +482,19 @@ export class CharacterManager {
             const category = typeof rec.category === 'string' ? rec.category : '';
             const type = typeof rec.type === 'string' ? rec.type : '';
             const target = typeof rec.target === 'string' ? rec.target : '';
+            const targetId = typeof rec.targetId === 'string' ? rec.targetId : '';
+            const targetType = typeof rec.targetType === 'string' ? rec.targetType : '';
+            const relationId = typeof rec.relationId === 'string' ? rec.relationId : '';
+            const inverseType = typeof rec.inverseType === 'string' ? rec.inverseType : '';
             if (!category || !type || !target) continue;
             parsed.push({
                 category: category as CharacterRelationCategory,
                 type,
                 target,
+                ...(targetId.trim() ? { targetId: targetId.trim() } : {}),
+                ...(targetType.trim() ? { targetType: targetType.trim() } : {}),
+                ...(relationId.trim() ? { relationId: relationId.trim() } : {}),
+                ...(inverseType.trim() ? { inverseType } : {}),
                 ...(rec.twoWay === false ? { twoWay: false } : {}),
             });
         }

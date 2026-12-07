@@ -1,4 +1,4 @@
-# StoryLine — Changelog
+# StoryLine Changelog
 
 ## Support StoryLine
 
@@ -6,28 +6,190 @@ If StoryLine helps your writing, please consider buying me a coffee. Donations k
 
 [![Donate with PayPal](https://www.paypalobjects.com/en_US/i/btn/btn_donate_LG.gif)](https://www.paypal.com/donate?hosted_button_id=A2N2LE7EUBL3A)
 
+## Version 1.11.18
+
+### Bug Fixes
+
+- **Deleted folders reappearing** - Codex scans and automatic System/ persistence no longer recreate missing folders. Explicit project creation and imports still create their required folders.
+- **Scene count persistence** *(#347)* - Recalculate and persist derived word and character counts when the editor saves a scene, without reintroducing writes during vault-modify processing.
+- **Word-count exclusions** *(#348)* - Always exclude Obsidian comments, checkbox/task lines, and callouts from word and character counts while retaining ordinary blockquotes.
+
+### Improvements
+
+- **Codex export** *(#349)* - Export selected Characters, Worlds, Locations, and Codex categories to a Markdown ZIP with images, a manifest, and field schema.
+- **Manual paragraph indentation** - Add `{s:i}`, `{s:n}`, and `{s:t}` source markers with editor and Reading-view rendering, count exclusion, and DOCX/HTML/PDF export support. A high-priority CodeMirror keymap handles prose Tab before native indentation, while lists and code blocks retain Obsidian's behavior. Width preferences now use Scribe-compatible `tabIndent`, `inlineWidthMatchesTabIndent`, and `inlineIndentWidth` keys.
+
+
+## Version 1.11.16
+
+### Bug Fixes
+
+- **Series creation** - New books are created directly in their final series folder, preventing a temporary root-level book folder from being left behind during file sync.
+- **Timeline strand ordering** - Date-order warnings, gap checks, and timeline date/time highlights now compare scenes only within the main timeline or matching named parallel/frame strands.
+
+## Version 1.11.15
+
+### Bug Fixes
+
+- **Character IDs in Scribe projects** - Existing character `entityId` values are now read from frontmatter, preserving character identity when projects are opened in Scribe.
+- **Plot Grid edits** - Cell changes now persist reliably, and renamed rows or columns update their Inspector labels immediately.
+
+### Improvements
+
+- **Inline comments** - Read, add, resolve, and delete Scribe-compatible comments from a new Comments tab in the scene Inspector.
+- **Scene details in the sidebar** - Selecting a scene opens its Inspector in the right sidebar by default. A setting restores the embedded Inspector.
+- **Relationship map arrows and navigation** - Arrowheads show one-way relationship direction, the legend identifies reciprocal links, and double-clicking a character node opens that character's details.
+- **Scene Draft preview** - Preview formatted Markdown from the Inspector, including Mermaid diagrams and math, while keeping the original text editable.
+- **Richer manuscript exports** - HTML and PDF exports render scene images and Mermaid diagrams; DOCX exports include Mermaid diagrams as images.
+
+## Version 1.11.12
+
+### Bug Fixes
+
+- **Navigator scene selection in Manuscript** *([#340](https://github.com/PixeroJan/obsidian-storyline/issues/340))* - Clicking a scene in the Navigator now waits for its Manuscript editor to mount and the layout to settle before aligning the selected scene in the scroll area.
+
+### Improvements
+
+- **Setup and payoff labels** *([#339](https://github.com/PixeroJan/obsidian-storyline/issues/339))* - Add optional labels to setup/payoff links from either scene's Inspector. Labels appear in the Stats map and stay attached when a payoff scene is renamed or moved.
+- **Custom character relationship inverse labels** *([Discussion #338](https://github.com/PixeroJan/obsidian-storyline/discussions/338))* - Set a custom inverse label for a two-way relationship, so each character can show the relationship from their own perspective. Existing built-in inverse labels continue to work.
+- **Relationships across Characters and Codex categories** *([#341](https://github.com/PixeroJan/obsidian-storyline/issues/341))* - Character-to-Character links remain in **Relationships**; links to Creatures, Organizations, and other enabled Codex categories are managed in a separate **Entity Relationships** section. Searchable targets, custom relationship labels, and optional inverse labels are supported; Codex entries can also relate to Characters or each other. Folder-linked fields continue to populate the target's **Referenced by** panel, including for user-created categories and Series-level Codex entries.
+
+## Version 1.11.11
+
+
+### Bug Fixes
+
+- **Scene-filter IME input** *([#335](https://github.com/PixeroJan/obsidian-storyline/issues/335))* — Apply searches when composition commits even if the input method omits `compositionend`.
+- **Find in manuscript** *([#336](https://github.com/PixeroJan/obsidian-storyline/issues/336))* — Wait for lazy-mounted editors and scroll the selected match into view; discard stale navigation requests.
+
+### Improvements
+
+- **Type safety and legacy data compatibility** — Correct Obsidian API usage, normalize custom-field definitions, and preserve legacy boolean and custom-field values.
+- **Chapter word goals** *([#337](https://github.com/PixeroJan/obsidian-storyline/issues/337))* - Track actual words against per-chapter goals in Stats; goals persist with the project and follow chapters when they are renumbered.
+
+
+## Version 1.11.9
+
+### Bug Fixes
+
+- **Scene filename synchronization** — Already synchronized scenes no longer get a false `(1)` filename suffix. Real filename conflicts are still resolved safely.
+- **Search with IME keyboards** — Filtering now waits until text composition is committed, so typing with Japanese, Chinese, Korean, and other IME keyboards is not interrupted.
+- **Android landscape toolbar** — StoryLine toolbars now account for the Android system-bar safe area on short landscape screens.
+- **Plotline ending checks** — Plot-hole warnings no longer flag appearances after a plotline's selected ending scene; missing middle-Act appearances before that ending are still reported.
+- **Character name matching** — Common first names are no longer inferred as aliases. Add a nickname or explicit alias when that alternative should match.
+- **Focus Text** — Paragraph focus styling is limited to the active editor instead of affecting unrelated panes.
+
+### Improvements
+
+- **Writing history calendar** — Added a calendar heatmap alongside the daily trend chart. Month, weekday, and date labels use your operating system's language, and leap years include February 29.
+- **Plotline ending scenes** — Choose where each plotline resolves and keep its scene associations compatible with Scribe's native Markdown project paths.
+- **Arc Point compatibility** — New and updated scene metadata uses Scribe's `arcPoint` key while older `arcAnchor` scenes remain readable.
+- **Status colors** — The six built-in statuses now use Scribe's default palette, with color controls and a reset option in Writing settings.
+- **Scene titles and filenames** — Changing a scene title no longer renames its file automatically. Use **Synchronize scene filenames from metadata** when you want to rename files from their act and sequence values.
+
+
+## Version 1.11.8
+
+### Bug Fixes
+
+- **Plot Grid reset recovery** *([#328](https://github.com/PixeroJan/obsidian-storyline/issues/328))* — Resetting the Plot Grid now saves a timestamped backup before clearing data and offers restoration from the latest reset backup. The confirmation lists what will be removed, and intentional empty grids are persisted.
+
+## Version 1.11.7, 1.11.6
+
+### Bug Fixes
+
+- **Plugin scanner compatibility**  
+
+## Version 1.11.5
+
+### Bug Fixes
+
+- **Repeated scene-save merge popups** *([#326](https://github.com/PixeroJan/obsidian-storyline/issues/326))* — Scene body edits no longer trigger a second StoryLine frontmatter write from the vault modify handler. Word and character counts are still derived from the edited body for the in-memory scene model; metadata edits continue to persist derived counts.
+
+### Improvements
+
+- **Per-project chapter display labels** *([#325](https://github.com/PixeroJan/obsidian-storyline/issues/325))* — Set a display name for each chapter without changing scene `chapter` values. Labels appear in Board columns, Timeline and Manuscript dividers, Plot Grid dividers, and manuscript exports; unset labels fall back to `Chapter N`. Chapter dividers can be renamed from Board, Timeline, and Manuscript.
+
+## Version 1.11.4
+
+### Bug Fixes
+
+- **Project-aware entity opening** *([#323](https://github.com/PixeroJan/obsidian-storyline/issues/323))*  Opening a Character, Location, or Codex file now resolves and activates the project that owns the file, including shared series Codex folders.
+
+### Improvements
+
+- **Codex linked-folder relationships** *([#322](https://github.com/PixeroJan/obsidian-storyline/issues/322))*  Linked universal and custom-section fields now expose incoming Codex relationships through the derived **Referenced By** panel, with add/remove controls that keep the source wikilink as the only stored relationship.
+
+## Version 1.11.3
+
+### Bug Fixes
+
+- **Scene body edit metadata** *([#321](https://github.com/PixeroJan/obsidian-storyline/issues/321))*  Native scene body edits now update persisted word count, character count, and modified date frontmatter.
+
+### Improvements
+
+- **Linked folder-source fields** *([#322](https://github.com/PixeroJan/obsidian-storyline/issues/322))*  Folder-sourced dropdown and multi-select fields can optionally save selected entries as Obsidian wikilinks, enabling native navigation and backlinks without changing existing fields by default.
+
+## Version 1.11.2
+
+### Bug Fixes
+
+- **Numeric scene custom fields** *([#315](https://github.com/PixeroJan/obsidian-storyline/issues/315))*  Scene Inspector number fields now persist native numeric values instead of storing them as text.
+- **Scene filename synchronization** *([#320](https://github.com/PixeroJan/obsidian-storyline/issues/320))*  Internal staging renames no longer overwrite scene titles or leave temporary filenames behind.The rename handler now preserves snapshot, corkboard, cache, and plot-grid bookkeeping while suppressing only the title inference that caused the temporary filenames to overwrite scene titles.
+
+## Version 1.11.1
+
+### Bug Fixes
+
+- **Custom relationship fields** *([#318](https://github.com/PixeroJan/obsidian-storyline/issues/318))*  Fixed custom relationship controls rendering out of alignment with built-in relationship fields and preserved reusable custom relationship types for future character entries.
+- **Numeric custom fields** *([#315](https://github.com/PixeroJan/obsidian-storyline/issues/315))*  Custom-section number fields now persist native numeric values instead of storing them as text.
+
+### Improvements
+
+- **Custom relationship labels**  Saved custom relationship types retain their human-readable labels while using normalized values for relation matching.
+
+## Version 1.11.0
+
+### Bug Fixes
+
+- **Scene filename synchronization**  Added the Command Palette command **Synchronize scene filenames from metadata**. It previews the proposed filenames before applying them from act and sequence metadata. Ordinary reordering remains metadata-only, and synchronization does not modify scene frontmatter or body content.
+- **Custom checkbox sizing**  Fixed custom-section checkboxes stretching to fill the field row by applying fixed dimensions and non-growing flex behavior.
+- **Numeric universal fields**  Added a numeric input type for universal fields, including numeric model values and number controls in the field editor.
+- **Scribe character compatibility**  Character nicknames, explicit aliases, and manual aliases now resolve through one canonical lookup without inferred first-name aliases. Character renames preserve wikilink display text and update manual alias targets.
+- **Scribe identifier parity** — Aligned Statistics section keys and warning terminology with Scribe, and aligned deadline result property names to `remainingWords` and `wordsPerDay`.
+- **Legacy Statistics state migration**  Existing `stats::` section-state keys, including the former `Warnings & Plot Holes` key, are transferred to the canonical `stats:` names without overwriting newer saved states.
+- **Dialogue percentage**  Fixed Dialogue vs Narrative reporting 0% when a manuscript used a quotation convention other than the configured quote style. Detection now matches Scribe by also recognizing locale-specific quote pairs, Swedish right-curly quotes, and reverse guillemets without double-counting overlapping conventions.
+- **Russian dash-led dialogue** *([#316](https://github.com/PixeroJan/obsidian-storyline/issues/316))*  Russian dialogue paragraphs beginning with an em or en dash now count only speech segments, excluding narrator insertions between dashes. Other locales and ordinary hyphenated Markdown lists are unaffected.
+
+### Improvements
+
+- **Writing goals and history**  Added project deadlines, weekday/weekend planning, and project-scoped added/deleted/net word history.
+- **Writing Trail**  Added tracked-activity metrics, daily activity, recent scene snapshot milestones, and CSV export to Statistics.
+- **Redesigned Statistics**  Added a redesigned default layout with an Original setting, separate pacing, tension, and dialogue sections, folder word counts, and live project information. Its dashboard cards, collapsible sections, sprint controls, spacing, and responsive behavior now follow Scribe while using Obsidian theme variables for light and dark themes. Section order and default collapsed states match Scribe, the tension curve now sits inside Pacing & Tension, and the charts use Scribe's conic-gradient goal rings, status/POV/dialogue donuts with legends, vertical chapter and distribution bars, act balance strip, history bars, named bars, character rings, and bucketed heatmap cells.
+- **Focus text**  Added optional paragraph-level dimming and configurable text opacity to Manuscript Focus Mode.
+
 ## Version 1.10.82
 
 ### Bug Fixes
 
-- **Scrivener destination picker** — The source and destination folder steps are now clearly separated, destination selection is directory-only, and `.scriv` matching is case-insensitive.
-- **Manuscript filter cloning** — Filter state and presets no longer fail when JSON cloning encounters an unsupported value or malformed persisted data.
-- **Scrivener metadata and annotations** — Imports now preserve original Created and Modified dates, read `synopsis.txt`, retain inline footnote and annotation text, and import `notes.rtf` into each scene's external notes file.
-- **Scribe scene notes paths** — Scene notes now resolve correctly when `notesFile` is stored relative to the project, as in Scribe Markdown projects, as well as when it is vault-relative. 
+- **Scrivener destination picker**  The source and destination folder steps are now clearly separated, destination selection is directory-only, and `.scriv` matching is case-insensitive.
+- **Manuscript filter cloning**  Filter state and presets no longer fail when JSON cloning encounters an unsupported value or malformed persisted data.
+- **Scrivener metadata and annotations**  Imports now preserve original Created and Modified dates, read `synopsis.txt`, retain inline footnote and annotation text, and import `notes.rtf` into each scene's external notes file.
+- **Scribe scene notes paths**  Scene notes now resolve correctly when `notesFile` is stored relative to the project, as in Scribe Markdown projects, as well as when it is vault-relative. 
 
 ## Version 1.10.81
 
 ### Bug Fixes
 
-- **Markdown compatibility** — Sequence and ordinary act metadata updates no longer rename scene files, Markdown body content preserves its headings and blank-line spacing during frontmatter updates, and scene indexing stays within the configured manuscript root.
-- **Plot Grid note origins** — Moving a corkboard note between Plot Grid cells now updates its `plotgridOrigin` frontmatter.
-- **Moved project images** — Character, Codex, Location, Research, and corkboard image references can still resolve after their project folder is moved, including legacy paths that retain the old project location.
-- **Scene filename prefixes** — Reordering or moving scenes now rebuilds act/sequence prefixes from metadata instead of retaining duplicated prefixes from an older filename.
+- **Markdown compatibility**  Sequence and ordinary act metadata updates no longer rename scene files, Markdown body content preserves its headings and blank-line spacing during frontmatter updates, and scene indexing stays within the configured manuscript root.
+- **Plot Grid note origins**  Moving a corkboard note between Plot Grid cells now updates its `plotgridOrigin` frontmatter.
+- **Moved project images**  Character, Codex, Location, Research, and corkboard image references can still resolve after their project folder is moved, including legacy paths that retain the old project location.
+- **Scene filename prefixes**  Reordering or moving scenes now rebuilds act/sequence prefixes from metadata instead of retaining duplicated prefixes from an older filename.
 
 ### Improvements
 
-- **Corkboard zoom controls** — Added Scribe-style zoom out, zoom percentage, zoom in, fit-to-viewport, 1:1 reset, and Focus selected toolbar controls.
-- **Touch card opening** — Added iPad-style double-tap support for opening scene cards in the editor while preserving single-tap selection.
+- **Corkboard zoom controls**  Added Scribe-style zoom out, zoom percentage, zoom in, fit-to-viewport, 1:1 reset, and Focus selected toolbar controls.
+- **Touch card opening**  Added iPad-style double-tap support for opening scene cards in the editor while preserving single-tap selection.
 
 ## Version 1.10.80
 
@@ -44,11 +206,6 @@ If StoryLine helps your writing, please consider buying me a coffee. Donations k
 ## Version 1.10.79
 
 ### Bug Fixes
-
-- **Scrivener import destinations** — Imports now validate source content before creating a project and let users choose the destination folder for single-book and series imports.
-- **Character Role History editing** *([#293](https://github.com/PixeroJan/obsidian-storyline/issues/293))* — Role history edits now persist correctly, and structured role data renders consistently.
-- **Responsive Role History and Stats layout** *([#294](https://github.com/PixeroJan/obsidian-storyline/issues/294))* — Role History and Statistics layouts now use available panel width without clipping.
-- **Manuscript filter state and presets** *([#299](https://github.com/PixeroJan/obsidian-storyline/issues/299))* — Active Manuscript filters and sorting now persist per project, status/act/chapter/POV selections remain visually synchronized after preset use or rerenders, and deleting the active preset clears its filter instead of leaving a hidden filter applied.
 
 ### Improvements
 
@@ -290,7 +447,7 @@ If StoryLine helps your writing, please consider buying me a coffee. Donations k
 
 - **Writing stats no longer lost on crash / force-quit** *([#238](https://github.com/PixeroJan/obsidian-storyline/issues/238))* — Writing history was flushed only on plugin unload, and the unload path swallowed any save error silently. If Obsidian crashed, was force-quit, or the unload handler threw, the entire session's words were lost. Stats now autosave on a 60-second debounce after every scene edit, with a 5-minute safety-net interval, and the final unload flush surfaces errors to the console instead of swallowing them. `flushSession` also gained a lazy-start fallback so a session that began before the scene scan completed still records words.
 
-- **Over-aggressive stats sanitisation relaxed** *([#238](https://github.com/PixeroJan/obsidian-storyline/issues/238))* — `startSession` previously deleted today's history entry if it was ≥ 50% of the project's total word count, which wiped legitimate data for small/early-stage projects where a single productive day can easily exceed half the manuscript. The threshold is now ≥ 90% **and** more than 10,000 words, so only genuinely corrupted entries (from the old 0-baseline bug) are cleared.
+- **Over-aggressive stats sanitisation relaxed** *([#238](https://github.com/PixeroJan/obsidian-storyline/issues/238))* — `startSession` previously deleted today's history entry if it was = 50% of the project's total word count, which wiped legitimate data for small/early-stage projects where a single productive day can easily exceed half the manuscript. The threshold is now = 90% **and** more than 10,000 words, so only genuinely corrupted entries (from the old 0-baseline bug) are cleared.
 
 - **Story Graph no longer jitters on large graphs** — The force-directed layout used constant force magnitudes for all 350 ticks with no cooling and no collision detection, so high-degree hubs were pulled in conflicting directions and never settled. The simulation now uses an alpha-decay cooling schedule (d3-force-style), collision detection between nodes, velocity capping, and higher damping (0.88) so the graph settles smoothly even with many connections.
 
@@ -298,13 +455,13 @@ If StoryLine helps your writing, please consider buying me a coffee. Donations k
 
 ### New Features
 
-- **Plotline descriptions / notes** — Plotlines (tags) could only carry a name and a color; there was no way to annotate what a plotline is supposed to do. Each plotline now has an optional description/notes field (click the 📄 icon on a plotline header in list view). The description is shown under the header, carried over on rename, and removed on delete. Stored per-project in `System/plotlines.json`.
+- **Plotline descriptions / notes** — Plotlines (tags) could only carry a name and a color; there was no way to annotate what a plotline is supposed to do. Each plotline now has an optional description/notes field (click the ?? icon on a plotline header in list view). The description is shown under the header, carried over on rename, and removed on delete. Stored per-project in `System/plotlines.json`.
 
-- **Default PoV character** — A new **Settings → Scene Cards → Default PoV character** picker auto-assigns a character as the PoV of every newly-created scene. Useful for single-PoV stories so you don't have to pick it each time. Leave blank to choose manually.
+- **Default PoV character** — A new **Settings ? Scene Cards ? Default PoV character** picker auto-assigns a character as the PoV of every newly-created scene. Useful for single-PoV stories so you don't have to pick it each time. Leave blank to choose manually.
 
 - **Drag-and-drop location hierarchy** — In the Locations view (Codex), you can now drag a location node and drop it onto another location (to reparent it) or onto a world (to move it into that world as a top-level location). Cycles are prevented automatically. This is a fast way to reorganise your hierarchy without opening each location's Hierarchy section.
 
-- **Frequency-based suggestion sorting** — A new **Settings → Scene Cards → Sort suggestions by frequency** toggle makes character and location autocomplete suggestions in the Scene Inspector appear in order of how often each one is already used across your scenes (most-used first, then alphabetically). Off by default (alphabetical only).
+- **Frequency-based suggestion sorting** — A new **Settings ? Scene Cards ? Sort suggestions by frequency** toggle makes character and location autocomplete suggestions in the Scene Inspector appear in order of how often each one is already used across your scenes (most-used first, then alphabetically). Off by default (alphabetical only).
 
 ### Documentation
 
@@ -335,7 +492,7 @@ If StoryLine helps your writing, please consider buying me a coffee. Donations k
 
 - **Per-project isolation of custom sections, codex categories & location types** *([#236](https://github.com/PixeroJan/obsidian-storyline/issues/236))* — Custom sections (character, location, codex), codex category definitions, enabled codex categories, and custom location types were previously stored vault-wide in `data.json`, so they leaked across unrelated writing projects. A user writing an urban fantasy story who added a "Magic" custom section to character sheets would see that section in every other project too. These settings now live in a per-project `System/custom-sections.json` file, following the same pattern as the existing per-project storage (`plotlines.json`, `characters.json`, etc.). Existing users' settings are migrated transparently on first load.
 
-- **Shift dates for multiple scenes in Timeline view** *([#237](https://github.com/PixeroJan/obsidian-storyline/issues/237))* — Timeline view now supports multi-selection (ctrl/cmd-click) and a **"Shift dates"** action in the right-click menu. A modal offers two modes: **"Start on a new date"** (set a new date/time for the earliest selected scene; the delta is applied to all others, preserving gaps) or **"Move by a set amount"** (shift all selected scenes by a signed number of days/weeks/hours/minutes). A live preview shows each scene's current → new date/time before applying. Only `storyDate` and `storyTime` are written; sequence, act, chapter, and chronological order are untouched. All writes go through the normal scene update path (individually undoable).
+- **Shift dates for multiple scenes in Timeline view** *([#237](https://github.com/PixeroJan/obsidian-storyline/issues/237))* — Timeline view now supports multi-selection (ctrl/cmd-click) and a **"Shift dates"** action in the right-click menu. A modal offers two modes: **"Start on a new date"** (set a new date/time for the earliest selected scene; the delta is applied to all others, preserving gaps) or **"Move by a set amount"** (shift all selected scenes by a signed number of days/weeks/hours/minutes). A live preview shows each scene's current ? new date/time before applying. Only `storyDate` and `storyTime` are written; sequence, act, chapter, and chronological order are untouched. All writes go through the normal scene update path (individually undoable).
 
 ## Version 1.10.48
 
@@ -373,11 +530,11 @@ If StoryLine helps your writing, please consider buying me a coffee. Donations k
 
 - **Plotgrid no longer loses linked scenes (data-loss fix)** — opening the Plotgrid view could silently clear every cell's linked scene, and the cleared state was then captured by View Snapshot auto-save, so restoring a previous snapshot didn't bring the links back either. The root cause was `repairLinkedScenePaths()` running on every view open *before* SceneManager had finished loading the project's scenes: with an empty scene list, every link was treated as "scene no longer exists" and wiped, then saved to disk. The repair pass is now async, waits for scenes to load, and bails entirely (touching nothing) if the scene list is still empty — it's safer to leave a stale link than to wipe a good one. Links are only cleared once the scene list is confirmed complete and the referenced file genuinely can't be found.
 
-- **Manuscript view no longer flickers / refreshes in a loop** — scrolling the Manuscript view, clicking filters, or using the scene navigator could trigger a re-render loop where the manuscript section kept refreshing and the scene details sidebar flickered, making the view almost unusable. The root cause was a feedback loop: lazy-mounting an editor via `IntersectionObserver` called `leaf.openFile()`, which fired a vault `modify` event, which triggered `refreshOpenViews()` → `refresh()`, which tore down every embedded editor (including the one mid-mount) and re-rendered the whole manuscript — which could fire another modify event. Three fixes: (1) `refresh()` now bails when any editor mount is in flight (`_lazyMounting` flag), so an in-progress `openFile()` can't be torn down by the event it triggers; (2) `mountEditor()` captures a mount token and checks it after each `await`, bailing cleanly if `detachAllEmbedded()` ran in between instead of registering a detached leaf; (3) the focus-tracking `IntersectionObserver` that syncs the Inspector sidebar is now debounced (120 ms) so rapid scrolling no longer hammers the sidebar on every frame. Lazy loading is preserved — big projects still get the performance benefit.
+- **Manuscript view no longer flickers / refreshes in a loop** — scrolling the Manuscript view, clicking filters, or using the scene navigator could trigger a re-render loop where the manuscript section kept refreshing and the scene details sidebar flickered, making the view almost unusable. The root cause was a feedback loop: lazy-mounting an editor via `IntersectionObserver` called `leaf.openFile()`, which fired a vault `modify` event, which triggered `refreshOpenViews()` ? `refresh()`, which tore down every embedded editor (including the one mid-mount) and re-rendered the whole manuscript — which could fire another modify event. Three fixes: (1) `refresh()` now bails when any editor mount is in flight (`_lazyMounting` flag), so an in-progress `openFile()` can't be torn down by the event it triggers; (2) `mountEditor()` captures a mount token and checks it after each `await`, bailing cleanly if `detachAllEmbedded()` ran in between instead of registering a detached leaf; (3) the focus-tracking `IntersectionObserver` that syncs the Inspector sidebar is now debounced (120 ms) so rapid scrolling no longer hammers the sidebar on every frame. Lazy loading is preserved — big projects still get the performance benefit.
 
 - **Creating a second character/location no longer fails with "Folder already exists"** — on Linux (and occasionally other platforms) creating the first character worked but the second threw `Error: Folder already exists` and no entry was created. The cause was `ensureFolder()` using `getAbstractFileByPath()` (Obsidian's in-memory cache), which can lag behind the filesystem and report an existing folder as missing — `createFolder()` then threw because the folder already existed on disk. `CharacterManager` and `LocationManager` now use `vault.adapter.exists()` (the filesystem source of truth) and wrap `createFolder()` in a try/catch that treats an existing folder as success. *(Issue #227)*
 
-- **Character × Chapter heatmap is no longer cut off** — with many chapters (~20+) the character heatmap in Stats → Characters & World overflowed the panel with no way to see the rest. The table is now wrapped in a scrollable container (`overflow-x/y: auto`, `max-height: 60vh`) and the character-name column is sticky so it stays visible while scrolling across chapters. *(Issue #229)*
+- **Character × Chapter heatmap is no longer cut off** — with many chapters (~20+) the character heatmap in Stats ? Characters & World overflowed the panel with no way to see the rest. The table is now wrapped in a scrollable container (`overflow-x/y: auto`, `max-height: 60vh`) and the character-name column is sticky so it stays visible while scrolling across chapters. *(Issue #229)*
 
 ### New Features
 
@@ -461,7 +618,7 @@ If StoryLine helps your writing, please consider buying me a coffee. Donations k
 
 - **Mobile keyboard / scroll handling improved** — on phones and tablets the soft-keyboard handler used a fixed 45% viewport reservation that over-scrolled when the keyboard was small or absent, causing content to peek above sticky toolbars and the editing row to blank out (Codex Locations/Items tabs, Scene Details). The handler now computes the actual keyboard height from the Visual Viewport API, debounces `resize`/`scroll` events (which previously fired continuously during keyboard animation and fought the user's scroll position), and removes the `scrollIntoView` fallback that could push content above sticky toolbars. *(Issue #190)*
 
-- **Corkboard note editing no longer loses focus mid-edit** — editing a corkboard note triggered a save → cache-version bump → `refreshOpenViews()` → `BoardView.refresh()` → `renderBoard()` cycle that rebuilt all cards and destroyed the focused textarea, kicking the user out of the text box. The board now tracks the actively-edited note's file path and skips rebuilds (and column scroll-position restores) while that editor is focused, so the textarea survives the refresh. *(Issues #190, #211)*
+- **Corkboard note editing no longer loses focus mid-edit** — editing a corkboard note triggered a save ? cache-version bump ? `refreshOpenViews()` ? `BoardView.refresh()` ? `renderBoard()` cycle that rebuilt all cards and destroyed the focused textarea, kicking the user out of the text box. The board now tracks the actively-edited note's file path and skips rebuilds (and column scroll-position restores) while that editor is focused, so the textarea survives the refresh. *(Issues #190, #211)*
 
 - **VirtualScroller no longer kicks focus out of text boxes on scroll** — the scroller rebuilt its visible window on every scroll event by calling `contentEl.empty()`, which unmounted any focused input/textarea inside the window. It now tags each rendered item with its index and skips the rebuild when the focused element is still within the new visible window. *(Issue #211)*
 
@@ -470,7 +627,7 @@ If StoryLine helps your writing, please consider buying me a coffee. Donations k
 
 ### New Features
 
-- **Custom font color for sticky notes** — sticky notes previously derived their text color automatically by darkening the note's background color, which produced low-contrast text on similarly-toned backgrounds (e.g. pale yellow text on a pale yellow note). You can now set an explicit font color in **Settings → Sticky Note Colors → Font Color**, with two independent buckets so a single global setting stays readable across both bright and dark notes:
+- **Custom font color for sticky notes** — sticky notes previously derived their text color automatically by darkening the note's background color, which produced low-contrast text on similarly-toned backgrounds (e.g. pale yellow text on a pale yellow note). You can now set an explicit font color in **Settings ? Sticky Note Colors ? Font Color**, with two independent buckets so a single global setting stays readable across both bright and dark notes:
   - **On light notes** — text color used on bright note backgrounds (defaults to black).
   - **On dark notes** — text color used on dark note backgrounds (defaults to white).
 
@@ -478,7 +635,7 @@ If StoryLine helps your writing, please consider buying me a coffee. Donations k
 
 - **Cross-scene search & replace in Manuscript view** — Obsidian's built-in Ctrl+F search only works within a single editor, but the Manuscript view embeds a separate editor per scene, so finding or replacing a term (e.g. a character name) across the whole book wasn't possible. The Manuscript view now has its own search & replace panel that searches every scene in the current filter/sort scope — not just the mounted editors. Right-click inside a scene in the Manuscript view and choose **Find & replace in manuscript** (added to Obsidian's native editor context menu, so all the usual editor menu items remain available) to open the panel. Supports case-sensitive, whole-word, and regex matching; next/previous navigation (or Enter / Shift+Enter); replace current match; and replace all. Navigating to a match in an unmounted scene auto-mounts its editor and scrolls it into view. Replacements in unmounted scenes are written directly to disk via `SceneManager.updateScene()`. *(Issue #195)*
 
-- **Scene separators in manuscript exports** — you can now insert a separator between scenes when exporting a manuscript to Markdown, Word, PDF, or HTML. Choose between a **Blank Line** (default, unchanged behaviour), **`* * *`** (centered asterisks), or a **Custom Separator** (any UTF-8 text, e.g. `~ ~ ~`). The setting lives in **Settings → Export & Import → Scene separator** and is also exposed per-export in the Export modal so you can override it without changing the global default. Separators are skipped at act and chapter boundaries, where a heading already provides visual separation. *(PR #174 by @spv2008, with adjustments.)*
+- **Scene separators in manuscript exports** — you can now insert a separator between scenes when exporting a manuscript to Markdown, Word, PDF, or HTML. Choose between a **Blank Line** (default, unchanged behaviour), **`* * *`** (centered asterisks), or a **Custom Separator** (any UTF-8 text, e.g. `~ ~ ~`). The setting lives in **Settings ? Export & Import ? Scene separator** and is also exposed per-export in the Export modal so you can override it without changing the global default. Separators are skipped at act and chapter boundaries, where a heading already provides visual separation. *(PR #174 by @spv2008, with adjustments.)*
 
   Implementation notes:
   - **Markdown exports emit plain text** (`* * *` or the custom string) rather than an HTML `<div>`, so the exported `.md` file stays portable across markdown consumers.
@@ -507,8 +664,8 @@ If StoryLine helps your writing, please consider buying me a coffee. Donations k
 ### New Features
 
 - **Delete projects and books** — StoryLine previously had no built-in way to delete a project, which meant deleted books kept reappearing in the Navigator because `SceneManager.scanProjects()` re-discovered any surviving `type: storyline` markdown file (in `.trash/` or restored by a sync plugin). There are now two ways to permanently delete a project, both with a type-to-confirm warning modal that lists everything that will be removed (scenes, codex, notes, research, settings, and series removal where applicable):
-  - **Command palette → Delete current project** — trashes the active project's folder via Obsidian's `fileManager.trashFile()` (so your "Deleted files" setting is respected), removes it from `series.json` if it belongs to a series, switches to another project if the deleted one was active, and re-scans so the project map stays in sync.
-  - **Manage Series modal → 🗑️ trash button per book** — each book row in the Manage Series modal now has a trash icon next to the existing "Remove from series" (`x`) button. It opens the same warning modal and calls the same `deleteProject()` logic, so you can delete any book in a series without first switching to it.
+  - **Command palette ? Delete current project** — trashes the active project's folder via Obsidian's `fileManager.trashFile()` (so your "Deleted files" setting is respected), removes it from `series.json` if it belongs to a series, switches to another project if the deleted one was active, and re-scans so the project map stays in sync.
+  - **Manage Series modal ? ??? trash button per book** — each book row in the Manage Series modal now has a trash icon next to the existing "Remove from series" (`x`) button. It opens the same warning modal and calls the same `deleteProject()` logic, so you can delete any book in a series without first switching to it.
 
   The existing **Remove from series** (`x`) button is unchanged: it moves the book out of the series folder and keeps it as a standalone project, without deleting anything. *(Issue #185)*
 
@@ -547,7 +704,7 @@ If StoryLine helps your writing, please consider buying me a coffee. Donations k
 
 ### New Features
 
-- **Character count option for scene lengths** — A new **Count unit for scene lengths** setting under **Settings → Scene Cards** lets you choose whether scene cards, the Timeline, and the Inspector display scene length in **Words** (default) or **Characters**. Useful for prose writers — especially for those who track manuscript length in characters rather than words. The character count is stored in a new `charcount` frontmatter field alongside the existing `wordcount`, and applies the same exclusions (comments, checklists, markdown markup) as the word count.
+- **Character count option for scene lengths** — A new **Count unit for scene lengths** setting under **Settings ? Scene Cards** lets you choose whether scene cards, the Timeline, and the Inspector display scene length in **Words** (default) or **Characters**. Useful for prose writers — especially for those who track manuscript length in characters rather than words. The character count is stored in a new `charcount` frontmatter field alongside the existing `wordcount`, and applies the same exclusions (comments, checklists, markdown markup) as the word count.
 
 ### Bug Fixes
 
@@ -555,7 +712,7 @@ If StoryLine helps your writing, please consider buying me a coffee. Donations k
 - **Corkboard notes no longer appear as "Unassigned" scenes in Plotlines** — The Plotlines (Storyline) view now filters out corkboard sticky notes before grouping, matching the existing filter in the Timeline and Board views. Sticky notes are brainstorming aids, not story scenes, so they no longer pollute the "Unassigned" bucket.
 - **Corkboard notes no longer steal sequence numbers from real scenes** — `SceneManager.createScene` no longer assigns a `sequence` number to corkboard notes, and `globalResequence` / `getNextSequence` now exclude notes from the sequence space. This eliminates the gaps in scene numbering caused by notes and fixes the symptom where Timeline reordering by number appeared not to change the numbers (notes were occupying slots in the numbering).
 - **Plot Grid reset no longer resurrects the grid** — Resetting the grid could make it "disappear then reappear on its own" because a pending debounced save (holding the pre-reset state) fired after the reset. The reset handler now cancels any in-flight debounced save before clearing the grid.
-- **Additional Source Folders now picks up linked notes** — `scanExtraFolders` now normalizes the folder path before the existence check, so paths like `/Test` or `Test\` (common on Windows) no longer cause the scan to abort silently. Adding or removing a folder in **Settings → Advanced → Additional Source Folders** now triggers an immediate re-scan and view refresh, so newly linked notes appear without requiring a project switch or reload. **External entries now survive view refreshes** — the Character, Location, and Codex views previously created their own manager instances and re-loaded only from the project Codex folder on every refresh, wiping out externally-scanned entries. The views now use the plugin's shared managers and call a single `reloadEntities()` entry point that re-applies Additional Source Folders after loading the project folder, so external characters/locations/codex entries stay visible. *(Reported by @franrodalg: external characters were detected on scan but never appeared in the Codex view.)*
+- **Additional Source Folders now picks up linked notes** — `scanExtraFolders` now normalizes the folder path before the existence check, so paths like `/Test` or `Test\` (common on Windows) no longer cause the scan to abort silently. Adding or removing a folder in **Settings ? Advanced ? Additional Source Folders** now triggers an immediate re-scan and view refresh, so newly linked notes appear without requiring a project switch or reload. **External entries now survive view refreshes** — the Character, Location, and Codex views previously created their own manager instances and re-loaded only from the project Codex folder on every refresh, wiping out externally-scanned entries. The views now use the plugin's shared managers and call a single `reloadEntities()` entry point that re-applies Additional Source Folders after loading the project folder, so external characters/locations/codex entries stay visible. *(Reported by @franrodalg: external characters were detected on scan but never appeared in the Codex view.)*
 - **Nested location dropdowns show the full ancestry** — The location autocomplete in the Inspector now displays the complete parent chain (e.g. `Forest > Old House > Scary Room`) instead of only the immediate parent, so deeply nested locations are distinguishable. Previously a three-level hierarchy collapsed to a single `Parent > Child` label, making it impossible to tell identically-named locations apart. The suggestion dropdown items also now wrap and carry a hover tooltip with the full label, so long names are no longer clipped.
 
 ## Version 1.10.30
@@ -686,7 +843,7 @@ If StoryLine helps your writing, please consider buying me a coffee. Donations k
 
 ### New Features
 
-- **Arc Points** *([#128](https://github.com/PixeroJan/obsidian-storyline/issues/128))* — Mark key turning points in your story as Arc Points. Toggle the checkbox in the Scene Details panel. Arc Points show a diamond badge on Board cards and appear as filled diamonds (◆) on the StoryLine subway map. Filter the Board and StoryLine views to show All, Scenes only, or Arc Points only. Arc Points are excluded from aggregate word counts by default (toggle in Settings → Scene Cards).
+- **Arc Points** *([#128](https://github.com/PixeroJan/obsidian-storyline/issues/128))* — Mark key turning points in your story as Arc Points. Toggle the checkbox in the Scene Details panel. Arc Points show a diamond badge on Board cards and appear as filled diamonds (?) on the StoryLine subway map. Filter the Board and StoryLine views to show All, Scenes only, or Arc Points only. Arc Points are excluded from aggregate word counts by default (toggle in Settings ? Scene Cards).
 - **Live Markdown Notes** — The Notes tab in the Scene Details sidebar now renders as a full Obsidian Live Preview editor. Write with markdown formatting, wikilinks, and tags — just like a regular note file.
 - **Research images** — Add image-type research posts with a built-in image picker. Image previews appear inline on expanded research cards.
 - **Prologue & Epilogue support** — Act 0 displays as "Prologue", Act 99 as "Epilogue" across all views. Quick-select buttons in the Inspector let you set these with one click.
@@ -706,8 +863,8 @@ If StoryLine helps your writing, please consider buying me a coffee. Donations k
 - **Custom sections gain rich field types** *([#121](https://github.com/PixeroJan/obsidian-storyline/issues/121))* — Fields inside a user-defined custom section (on Codex entries, Characters, and World/Location sheets) can now be more than just a single-line text input. The **Add Field** dialog now lets you pick a **Type** (Text, Text block, Dropdown, Multi-select, Checkbox), set a **Placeholder**, and supply **Options** for dropdowns / multi-selects — the same widgets you already know from universal field templates. Existing custom sections still work unchanged; legacy plain-string field entries are auto-treated as Text.
 - **Edit a custom field in place** — Each custom-section field now has a small **pencil** icon next to the move/delete chevrons. Click it to change the field's name, type, placeholder, or options without removing and re-adding. Field values are migrated automatically when you rename a field.
 - **Synopsis on the Scene Details tab** — The Synopsis textarea now appears inline on the Details tab as well, not only on the standalone Synopsis tab/sidebar. 6 rows tall by default so a couple of sentences fit without scrolling.
-- **Collapse view-tab labels on narrow toolbars** — When the StoryLine toolbar is too narrow to fit every view tab's label, the labels are now hidden automatically and only the icon (Corkboard, Timeline, Codex, …) is shown. Toggle off under **Settings → Display Options → Collapse view-tab labels when toolbar is narrow** if you prefer the labels to wrap.
-- **Hide the "StoryLine" title row** — A new toggle under **Settings → Display Options → Hide "StoryLine" title above view tabs** hides the duplicated **StoryLine - Projectname** header at the top of every view, reclaiming ~30–45px of vertical space. Defaults to **on** for new installs (the project name is already visible in the tab title and project selector). Flip it back off under Display Options if you want the old layout.
+- **Collapse view-tab labels on narrow toolbars** — When the StoryLine toolbar is too narrow to fit every view tab's label, the labels are now hidden automatically and only the icon (Corkboard, Timeline, Codex, …) is shown. Toggle off under **Settings ? Display Options ? Collapse view-tab labels when toolbar is narrow** if you prefer the labels to wrap.
+- **Hide the "StoryLine" title row** — A new toggle under **Settings ? Display Options ? Hide "StoryLine" title above view tabs** hides the duplicated **StoryLine - Projectname** header at the top of every view, reclaiming ~30–45px of vertical space. Defaults to **on** for new installs (the project name is already visible in the tab title and project selector). Flip it back off under Display Options if you want the old layout.
 
 ### Bug Fixes
 
@@ -720,7 +877,7 @@ If StoryLine helps your writing, please consider buying me a coffee. Donations k
 ### Changes
 
 - **Cleaner POV display on scene cards** — The separate *POV: Name* line above the footer is gone. The POV character now appears as the **first pill** in the character row of each scene card, with the label *POV: <name>*. One row, less clutter.
-- **Plot Grid: POV pill instead of cell markers** — Plot Grid cells no longer show a `✓` or `★ POV` at the top. Instead, the existing pill row inside each cell now lists characters first, then locations, and the POV character is hoisted to the very first slot with the label *POV: <name>* on an amber background. The cell background itself stays untouched. Existing grids are cleaned up automatically on next load — no manual sync needed.
+- **Plot Grid: POV pill instead of cell markers** — Plot Grid cells no longer show a `?` or `? POV` at the top. Instead, the existing pill row inside each cell now lists characters first, then locations, and the POV character is hoisted to the very first slot with the label *POV: <name>* on an amber background. The cell background itself stays untouched. Existing grids are cleaned up automatically on next load — no manual sync needed.
 
 ### Bug Fixes
 
@@ -731,7 +888,7 @@ If StoryLine helps your writing, please consider buying me a coffee. Donations k
 
 ### New Features
 
-- **Toggle scene number on cards** *([#119](https://github.com/PixeroJan/obsidian-storyline/issues/119))* — A new **Show scene number on cards** setting under **Settings → Scene Cards** hides the sequence badge on Corkboard / Kanban / Navigator cards for users who don't want the number visible. Defaults to on.
+- **Toggle scene number on cards** *([#119](https://github.com/PixeroJan/obsidian-storyline/issues/119))* — A new **Show scene number on cards** setting under **Settings ? Scene Cards** hides the sequence badge on Corkboard / Kanban / Navigator cards for users who don't want the number visible. Defaults to on.
 - **Codex custom sections** *([#114](https://github.com/PixeroJan/obsidian-storyline/issues/114))* — Group custom fields under named sections (e.g. "Appearance", "Backstory") directly from the Codex editor. Use the **+ Add custom section** button at the bottom of an entry; sections can be renamed, deleted, and filled with their own fields. Section/field structure is stored per Codex category in the plugin settings; field values live in the entry's existing `custom` map (no schema change).
 - **Custom sections for Characters and Locations** *([#120](https://github.com/PixeroJan/obsidian-storyline/issues/120))* — The same user-defined sections UX from the Codex is now available on the Character and World/Location detail views. Use **+ Add custom section** at the bottom of any character or location to group custom fields under named sections (e.g. "Appearance", "Backstory", "Climate"). Section structure is shared across all characters (resp. all worlds/locations) and saved in plugin settings; values are stored per entry in the existing `custom` map. The underlying renderer was extracted into a shared component (`components/CustomSectionsRenderer.ts`) so all three views share one implementation.
 - **Reorder custom sections and fields anywhere in the form** *([#120](https://github.com/PixeroJan/obsidian-storyline/issues/120))* — Each custom section header now has **Move up / Move down** chevron buttons in addition to Rename and Delete, and every field row inside a section has up/down arrows next to the remove button. Custom sections can be moved through the **entire form** — above the first built-in section, between any two built-ins, or after the last one — not just within the custom-sections block. Each custom section stores an optional `position` slot (0..N) that's persisted in plugin settings; legacy sections without a position keep their current behaviour (rendered at the end). Applies to Codex, Character, and World/Location views.
@@ -741,7 +898,7 @@ If StoryLine helps your writing, please consider buying me a coffee. Donations k
 - **Dockable Synopsis, Details and Notes panes** *([#116](https://github.com/PixeroJan/obsidian-storyline/issues/116))* — Each Scene Inspector tab can now be popped out into its own Obsidian leaf. **Right-click any tab** in the inspector tabbar and choose **Open *<tab>* in own pane** — the tab opens as a standalone, dockable leaf you can drag to any pane edge, stack above/below another pane, or pop into its own window. Two new commands — **"Open scene synopsis sidebar"** and **"Open scene details in own pane"** — open the Synopsis and Details views directly. Each leaf follows the focused scene automatically, just like the existing Notes sidebar. The tabbar has been re-spaced for breathing room. The redundant **Info** tab has been removed (its contents were a strict subset of Details).
 ### Bug Fixes
 
-- **Global flat scene sequencing** *([#118](https://github.com/PixeroJan/obsidian-storyline/issues/118))* — `sequence` is now a single, globally-unique counter across the whole project. The **Resequence all** button on the Board, drag-and-drop on the Board, and reading-order drag on the Timeline all renumber scenes 1..N flat (sorted by act → chapter → sequence) instead of restarting per-(act, chapter) group. `act` and `chapter` are never auto-overwritten by sequencing — chapter assignments are preserved. Previously `resequenceScenes()` silently set `chapter: i+1` on every scene during a merge, destroying chapter assignments.
+- **Global flat scene sequencing** *([#118](https://github.com/PixeroJan/obsidian-storyline/issues/118))* — `sequence` is now a single, globally-unique counter across the whole project. The **Resequence all** button on the Board, drag-and-drop on the Board, and reading-order drag on the Timeline all renumber scenes 1..N flat (sorted by act ? chapter ? sequence) instead of restarting per-(act, chapter) group. `act` and `chapter` are never auto-overwritten by sequencing — chapter assignments are preserved. Previously `resequenceScenes()` silently set `chapter: i+1` on every scene during a merge, destroying chapter assignments.
 - **Add Custom Field dialog lost the field name on first click** *([#115](https://github.com/PixeroJan/obsidian-storyline/issues/115))* — Typing a name and immediately pressing **Add** sometimes submitted with an empty value because the input's `change` event hadn't fired yet. The dialog now reads the input value directly at submit time.
 - **Synopsis / Notes textareas didn't fill the inspector tab** *([#116](https://github.com/PixeroJan/obsidian-storyline/issues/116))* — Heights were collapsed to the default `rows` attribute; the new flex layout fills the tab height.
 - **Delete button overflowed the inspector toolbar** *([#116](https://github.com/PixeroJan/obsidian-storyline/issues/116))* — Action buttons now wrap and labels can break onto multiple lines.
@@ -753,7 +910,7 @@ If StoryLine helps your writing, please consider buying me a coffee. Donations k
 ### New Features
 
 - **Scene Inspector "Info" panel** — A new lightweight planning tab in the Scene Details sidebar showing synopsis, status, POV, location, word count and notes at a glance — handy when you just want to skim or jot a quick note without scrolling through the full Inspector. Open the Scene Details sidebar and click the **Info** tab.
-- **Scene card preview text** — Show a short preview beneath each scene card title. Pick what to display: **None**, **Synopsis**, **First lines of draft**, or **Conflict**. Set it under **Settings → Scene Cards → Scene card preview text**.
+- **Scene card preview text** — Show a short preview beneath each scene card title. Pick what to display: **None**, **Synopsis**, **First lines of draft**, or **Conflict**. Set it under **Settings ? Scene Cards ? Scene card preview text**.
 - **Navigator: Group by chapter** — A new "By chapter" option in the Navigator's sort dropdown groups scenes under collapsible chapter headers (acts hidden). Use it for chapter-driven outlines. Chapter headers now match the styling of act headers (uppercase).
 
 ### Bug Fixes
@@ -770,7 +927,7 @@ If StoryLine helps your writing, please consider buying me a coffee. Donations k
 ### Bug Fixes
 
 - **Codex view crashed with "clearPortaledDropdowns is not a function"** — Opening the Codex tab (or any custom category such as Items) made the whole StoryLine UI disappear with `TypeError: this.clearPortaledDropdowns is not a function`. The 1.10.12 fix for issue #102 (portaled dropdowns) added a `clearPortaledDropdowns()` *call* to `CodexView.renderView()` but the matching field (`_portaledDropdowns`) and method were only implemented on `CharacterView` and `LocationView`. The method has now been added to `CodexView` as well, and is also invoked from `onClose()` for symmetry.
-- **"Hide frontmatter" silently overrode Obsidian's global Properties setting** *([#104](https://github.com/PixeroJan/obsidian-storyline/issues/104))* — When the StoryLine setting was enabled, the plugin called Obsidian's internal `setConfig('propertiesInDocument', 'hidden')` on every load, which flipped the user's **Editor → Properties in document** preference to *Hidden* for the entire vault — affecting non-StoryLine notes too. The setting now hides the properties block only on markdown files inside the StoryLine root folder, via a scoped CSS class on the markdown leaf. Your global Obsidian preference is left untouched.
+- **"Hide frontmatter" silently overrode Obsidian's global Properties setting** *([#104](https://github.com/PixeroJan/obsidian-storyline/issues/104))* — When the StoryLine setting was enabled, the plugin called Obsidian's internal `setConfig('propertiesInDocument', 'hidden')` on every load, which flipped the user's **Editor ? Properties in document** preference to *Hidden* for the entire vault — affecting non-StoryLine notes too. The setting now hides the properties block only on markdown files inside the StoryLine root folder, via a scoped CSS class on the markdown leaf. Your global Obsidian preference is left untouched.
 - **Excessive vertical gap between acts in the Manuscript view** *([#105](https://github.com/PixeroJan/obsidian-storyline/issues/105))* — The last scene of an act contributed `32px + 32px` of bottom margin/padding, and the act divider then added another `48px + 24px` on top — compounding to ~140px of empty space between acts. The act divider margin has been reduced to `24px / 16px`, and scene blocks immediately preceding an act or chapter divider now drop their trailing space to `8px + 8px`, giving a much tighter rhythm without visually merging acts.
 - **POV / Characters / Location autocomplete capped at 8 suggestions** *([#109](https://github.com/PixeroJan/obsidian-storyline/issues/109))* — With more than eight matching characters or locations, the suggestion dropdown silently hid the rest. The default visible-suggestions cap on the shared `InlineSuggest` component has been raised from 8 to 200. The dropdown already has a fixed `max-height` with internal scrolling, so longer lists are now fully reachable without overflowing the screen.
 
@@ -779,7 +936,7 @@ If StoryLine helps your writing, please consider buying me a coffee. Donations k
 
 ### New Features
 
-- **Multi-language support** — replaced the English-only word splitter with BCP-47-aware tokenisation (`Intl.Segmenter` where available, with regex fallbacks). Word counts, reading time, dialogue %, stop-word filtering and PDF line-wrap now behave correctly for English, Swedish, Dutch, Danish, Norwegian, Finnish, Polish, Spanish, French, German, Italian, Portuguese, Russian, Chinese, Japanese, Korean, Thai, Arabic, Hebrew and Hindi. Per-project language is set via the `language:` frontmatter key on the project file, a Settings → Default project language dropdown (with `auto` detection), and Flesch readability is automatically marked **N/A** for non-Latin scripts where it doesn't apply. Inspired by [PR #90](https://github.com/PixeroJan/obsidian-storyline/pull/90) by @Firefox2100 — generalised to a script-profile registry so adding new locales is a one-line change.
+- **Multi-language support** — replaced the English-only word splitter with BCP-47-aware tokenisation (`Intl.Segmenter` where available, with regex fallbacks). Word counts, reading time, dialogue %, stop-word filtering and PDF line-wrap now behave correctly for English, Swedish, Dutch, Danish, Norwegian, Finnish, Polish, Spanish, French, German, Italian, Portuguese, Russian, Chinese, Japanese, Korean, Thai, Arabic, Hebrew and Hindi. Per-project language is set via the `language:` frontmatter key on the project file, a Settings ? Default project language dropdown (with `auto` detection), and Flesch readability is automatically marked **N/A** for non-Latin scripts where it doesn't apply. Inspired by [PR #90](https://github.com/PixeroJan/obsidian-storyline/pull/90) by @Firefox2100 — generalised to a script-profile registry so adding new locales is a one-line change.
 
 ### Bug Fixes
 
@@ -793,8 +950,8 @@ If StoryLine helps your writing, please consider buying me a coffee. Donations k
 
 ### Bug Fixes
 
-- **Plotlines view ignored chapter nesting when sorting** *([#96](https://github.com/PixeroJan/obsidian-storyline/issues/96))* — With three-part numbering (Act-Chapter-Sequence), the Plotlines **Subway Map** sorted scenes by Sequence only, so `01-02-01` (Ch 2 Seq 1) appeared *before* `01-01-02` (Ch 1 Seq 2). Sorting now uses **act → chapter → sequence**, matching the Board, Export and SceneQueryService.
-- **Plotlines list view groups were unsorted** *([#96](https://github.com/PixeroJan/obsidian-storyline/issues/96))* — Each plotline's scene list appeared in whatever order scenes happened to be processed. Each plotline group is now sorted by act → chapter → sequence so reading order is consistent everywhere.
+- **Plotlines view ignored chapter nesting when sorting** *([#96](https://github.com/PixeroJan/obsidian-storyline/issues/96))* — With three-part numbering (Act-Chapter-Sequence), the Plotlines **Subway Map** sorted scenes by Sequence only, so `01-02-01` (Ch 2 Seq 1) appeared *before* `01-01-02` (Ch 1 Seq 2). Sorting now uses **act ? chapter ? sequence**, matching the Board, Export and SceneQueryService.
+- **Plotlines list view groups were unsorted** *([#96](https://github.com/PixeroJan/obsidian-storyline/issues/96))* — Each plotline's scene list appeared in whatever order scenes happened to be processed. Each plotline group is now sorted by act ? chapter ? sequence so reading order is consistent everywhere.
 - **Timeline drag-and-drop corrupted Chapter numbers** *([#96](https://github.com/PixeroJan/obsidian-storyline/issues/96))* — Dropping a scene in reading-order mode overwrote `chapter` flatly 1..N across every scene, destroying chapter nesting and sometimes reassigning scenes to the wrong act. The reorder handler now adopts the act/chapter of the neighbour at the drop location for the moved scene and renumbers `sequence` *within* each (act, chapter) group. Chronological mode still updates `chronologicalOrder` as a single global counter (unchanged).
 
 ---
@@ -827,7 +984,7 @@ This release prepares StoryLine for submission to the **official Obsidian commun
 - **Theme-friendly styling everywhere** — Every place where StoryLine previously set colors, sizes, or spacing directly on an element has been moved to proper CSS classes. Custom themes now style StoryLine consistently, and dark / light mode switches look cleaner.
 - **Cross-window safety** — Views, timers, and pop-out windows now use the correct window context, so detaching the corkboard or timeline into its own Obsidian window no longer causes glitches or stale UI.
 - **Help is now built in** — The Help pane no longer needs a separate `HELP.md` file shipped alongside the plugin; the help text is bundled inside the plugin itself, so it always matches the installed version and there's nothing extra to copy.
-- **Cleaner integration with Obsidian** — Command names, ribbon icons, hotkeys, and menu entries follow Obsidian's official naming and behavior conventions. Default hotkeys were removed to avoid clashing with your personal shortcuts (you can assign your own under **Settings → Hotkeys**).
+- **Cleaner integration with Obsidian** — Command names, ribbon icons, hotkeys, and menu entries follow Obsidian's official naming and behavior conventions. Default hotkeys were removed to avoid clashing with your personal shortcuts (you can assign your own under **Settings ? Hotkeys**).
 - **Stability & maintenance** — Switched to Obsidian's modern APIs across the board (file operations, settings, markdown rendering, network requests). Removed dead code and unused imports. The plugin is leaner, starts faster, and is less likely to break on future Obsidian updates.
 
 ---
@@ -840,7 +997,7 @@ This release prepares StoryLine for submission to the **official Obsidian commun
 ### New Features
 
 - **Convert any note into a scene** *([#83](https://github.com/PixeroJan/obsidian-storyline/discussions/83))* — Existing notes (or stub notes auto-created from broken `[[wikilinks]]`) can now be promoted to full StoryLine scenes in one click. New command **"Convert note to scene"** acts on the currently active markdown file, and a matching **"StoryLine: Convert to scene"** entry appears in the file-explorer right-click menu for any `.md` file that isn't already a scene. The new `SceneManager.convertFileToScene()` writes the required scene frontmatter (`type: scene`, default status, today's `created` date), assigns the next sequence number, and moves the file into the project's `Scenes/` (or `Scenes/Act N/`) folder so it shows up in every view.
-- **Manuscript export — title & numbering options** *([#85](https://github.com/PixeroJan/obsidian-storyline/issues/85))* — The Export dialog gained two new mutually-exclusive toggles when **Manuscript** is selected: **Include scene titles** (off ⇒ no `## Title` headings between scenes — clean prose for publisher submissions) and **Number scenes (Scene 1, Scene 2…)** (on ⇒ working titles are replaced with running numbered headings). Implemented via a new `ExportOptions` interface on `ExportService` and an updated `buildManuscriptMd()`.
+- **Manuscript export — title & numbering options** *([#85](https://github.com/PixeroJan/obsidian-storyline/issues/85))* — The Export dialog gained two new mutually-exclusive toggles when **Manuscript** is selected: **Include scene titles** (off ? no `## Title` headings between scenes — clean prose for publisher submissions) and **Number scenes (Scene 1, Scene 2…)** (on ? working titles are replaced with running numbered headings). Implemented via a new `ExportOptions` interface on `ExportService` and an updated `buildManuscriptMd()`.
 - **Wikilink autocomplete in the Scene Inspector's Notes / Comments field** *([#84](https://github.com/PixeroJan/obsidian-storyline/discussions/84))* — Typing `[[` in the editorial-notes textarea now pops up a fuzzy-matched list of vault notes, just like the regular Obsidian editor. Pick one with **Arrow keys + Enter**, **Tab**, or a mouse click and StoryLine inserts the wikilink for you. Powered by a new lightweight `WikilinkSuggest` component attached to the plain `<textarea>` (Obsidian's built-in `EditorSuggest` only works inside CodeMirror editors).
 
 ---
@@ -853,8 +1010,8 @@ This release prepares StoryLine for submission to the **official Obsidian commun
 
 ### New Features
 
-- **Weekly & monthly word goals + circular progress rings** — Settings → **Writing Goals** gained two new targets: **Weekly word goal** (default `7000`, Monday → today) and **Monthly word goal** (default `30000`, day 1 → today). The Stats view's *Writing Sprint* section now shows three SVG progress rings (Today / This week / This month) under the existing daily progress bar. Each arc turns green when its goal is reached, and the percentage label is uncapped, so blowing past a target shows the actual value (e.g. *127%*). Backed by three new helpers on `WritingTracker` (`getWordsInLastDays`, `getThisWeekWords`, `getThisMonthWords`) — no on-disk format change.
-- **Custom location types** *(user request — sci-fi / D&D campaigns)* — The Location editor's **Type** dropdown now lists the built-in types (City, Town, Wilderness, …) followed by your own custom types (e.g. **Planet**, **Star System**, **Galactic Region**, **Galaxy**, **Dimension**). Add a new type on the fly via the **+ Add custom type…** option at the bottom of the dropdown, or manage the full list under **Settings → Custom Location Types**. Custom types are vault-wide and persist across all projects; the existing `locationType` YAML field accepts any string, so your data stays clean and portable.
+- **Weekly & monthly word goals + circular progress rings** — Settings ? **Writing Goals** gained two new targets: **Weekly word goal** (default `7000`, Monday ? today) and **Monthly word goal** (default `30000`, day 1 ? today). The Stats view's *Writing Sprint* section now shows three SVG progress rings (Today / This week / This month) under the existing daily progress bar. Each arc turns green when its goal is reached, and the percentage label is uncapped, so blowing past a target shows the actual value (e.g. *127%*). Backed by three new helpers on `WritingTracker` (`getWordsInLastDays`, `getThisWeekWords`, `getThisMonthWords`) — no on-disk format change.
+- **Custom location types** *(user request — sci-fi / D&D campaigns)* — The Location editor's **Type** dropdown now lists the built-in types (City, Town, Wilderness, …) followed by your own custom types (e.g. **Planet**, **Star System**, **Galactic Region**, **Galaxy**, **Dimension**). Add a new type on the fly via the **+ Add custom type…** option at the bottom of the dropdown, or manage the full list under **Settings ? Custom Location Types**. Custom types are vault-wide and persist across all projects; the existing `locationType` YAML field accepts any string, so your data stays clean and portable.
 
 ---
 ## Version 1.9.7
@@ -862,7 +1019,7 @@ This release prepares StoryLine for submission to the **official Obsidian commun
 ### Bug Fixes
 
 - **Codex gallery thumbnails opened nothing in items / custom categories** — In the Character profile, clicking the large gallery image opened a draggable lightbox window. In the codex (items and any user-added categories) the same gallery only swapped thumbnails into the viewer; clicking the main image did nothing. `CodexView.renderGallerySection` is now wired to the same `openGalleryLightbox` helper used by `CharacterView` and `LocationView`, so codex entries can also expand gallery images to a larger floating window with prev/next, zoom and Escape-to-close.
-- **Scene cards: word count and progress dots overlapping** — The three progress dots (●●○) were absolutely positioned at the top-right corner of each scene card and rendered on top of the word count badge. They were first moved to the lower-right corner, but on cards with a long row of character pills (e.g. three names) the pills could still slide under the dots. The dots are now anchored just below the word count (top-right, under the wordcount badge), where they never collide with either the wordcount or the character pills.
+- **Scene cards: word count and progress dots overlapping** — The three progress dots (???) were absolutely positioned at the top-right corner of each scene card and rendered on top of the word count badge. They were first moved to the lower-right corner, but on cards with a long row of character pills (e.g. three names) the pills could still slide under the dots. The dots are now anchored just below the word count (top-right, under the wordcount badge), where they never collide with either the wordcount or the character pills.
 - **Board columns had inconsistent widths** — `.story-line-column` used `min-width: 260px; max-width: 320px`, so an act whose scenes had wider content (more character pills) ended up visibly wider than an act whose scenes had fewer pills. Columns are now a fixed `width: 300px`, and scene cards inside the column body get `width: 100%; min-width: 0; box-sizing: border-box` so the character-pill row wraps to a new line *inside the card* instead of stretching the parent column.
 - **Custom fields with `topLevelKey` did not migrate existing entries** — Adding a Top-level YAML key to an existing dropdown / multi-select template (or flipping the global *Mirror custom fields to top-level YAML* toggle on) only affected new edits; previously-saved values stayed locked inside `universalFields:` until the user re-selected each one by hand. StoryLine now retro-mirrors all characters, codex entries, locations and scenes whenever a template's top-level key or folder source changes — and runs the same sweep when the global mirror toggle is enabled. Renamed top-level keys also clean up the stale property name automatically.
 
@@ -877,17 +1034,17 @@ This release prepares StoryLine for submission to the **official Obsidian commun
 ### Bug Fixes
 
 - **Codex / character / location notes vanishing after a template insert** *([#74](https://github.com/PixeroJan/obsidian-storyline/issues/74))* — When a Templates / Templater plugin replaced the YAML block and dropped the `type:` discriminator, the affected note silently disappeared from the Codex, Characters or Locations view. StoryLine now falls back to folder-based detection: any note that lives under the canonical entity folder (`Codex/<Category>/`, `Characters/`, `World/Locations/`) is recognised even if `type:` is missing, wrong, or the frontmatter is empty.
-- **Plot Grid sorting by Sequence / Chapter / Act now respects non-numeric values** *([#76](https://github.com/PixeroJan/obsidian-storyline/issues/76))* — Sorting rows by Act, Chapter, or Sequence used to coerce values via `Number(...)`, which silently turned strings like `Prologue`, `Epilogue`, or `1.1` into `NaN` and produced an apparently random order. Plot Grid (and the shared `SceneQueryService` used by every other view) now uses the numeric-aware `compareActChapter` comparator and falls back through Act → Chapter → Sequence in reading order. *Note: the second half of the issue — automatic sequence reflow when inserting a chapter mid-book — is intentionally deferred to a later release; it requires a project-wide renumber that we want to design carefully.*
+- **Plot Grid sorting by Sequence / Chapter / Act now respects non-numeric values** *([#76](https://github.com/PixeroJan/obsidian-storyline/issues/76))* — Sorting rows by Act, Chapter, or Sequence used to coerce values via `Number(...)`, which silently turned strings like `Prologue`, `Epilogue`, or `1.1` into `NaN` and produced an apparently random order. Plot Grid (and the shared `SceneQueryService` used by every other view) now uses the numeric-aware `compareActChapter` comparator and falls back through Act ? Chapter ? Sequence in reading order. *Note: the second half of the issue — automatic sequence reflow when inserting a chapter mid-book — is intentionally deferred to a later release; it requires a project-wide renumber that we want to design carefully.*
 
 ### New Features
 
 - **Multiple roles per character** *([#72](https://github.com/PixeroJan/obsidian-storyline/issues/72), Tier 1)* — A character can now hold more than one role at the same time (e.g. *protagonist* + *narrator*). The role field in the Character inspector accepts comma-separated values and renders one badge per role. Existing single-role characters keep working unchanged.
 - **Role history across scenes / plotlines / books** *([#72](https://github.com/PixeroJan/obsidian-storyline/issues/72), Tier 2)* — Characters can now record a *history* of role changes in a structured `roles:` YAML array. Each entry has a role label and optional `from` (scene name or `[[wikilink]]`), `plotline`, and `book` (free-text label) anchors. A new repeating-row editor under the role field in the Character inspector lets you add/remove entries. Both the legacy `role:` field and the new `roles:` history coexist; if both are set, the structured history wins for display order. The `book:` anchor is plain author-facing metadata — no cross-book plumbing required.
-- **Wikilink-aware scene references** *([#73](https://github.com/PixeroJan/obsidian-storyline/issues/73))* — Scene fields that reference other notes (`pov`, `location`, `characters`, `setup_scenes`, `payoff_scenes`) are now stored as Obsidian `[[wikilinks]]` so renames are picked up automatically by Obsidian's metadata cache. Plain-text values continue to work — the readers accept either form. Toggle in **Settings → Write scene references as wikilinks** (on by default).
-- **Custom fields visible to Properties / Bases / Dataview** *([#71](https://github.com/PixeroJan/obsidian-storyline/issues/71))* — Universal Field Templates gained an optional **Top-level YAML key**. When set, the field's value is mirrored to a real top-level YAML key (in addition to `universalFields:`) so it appears in Obsidian's Properties panel, Bases, Dataview and the graph. Reserved StoryLine keys (`type`, `pov`, `act`, `chapter`, `tags`, …) are blocked. Toggle in **Settings → Mirror custom fields to top-level YAML** (on by default).
+- **Wikilink-aware scene references** *([#73](https://github.com/PixeroJan/obsidian-storyline/issues/73))* — Scene fields that reference other notes (`pov`, `location`, `characters`, `setup_scenes`, `payoff_scenes`) are now stored as Obsidian `[[wikilinks]]` so renames are picked up automatically by Obsidian's metadata cache. Plain-text values continue to work — the readers accept either form. Toggle in **Settings ? Write scene references as wikilinks** (on by default).
+- **Custom fields visible to Properties / Bases / Dataview** *([#71](https://github.com/PixeroJan/obsidian-storyline/issues/71))* — Universal Field Templates gained an optional **Top-level YAML key**. When set, the field's value is mirrored to a real top-level YAML key (in addition to `universalFields:`) so it appears in Obsidian's Properties panel, Bases, Dataview and the graph. Reserved StoryLine keys (`type`, `pov`, `act`, `chapter`, `tags`, …) are blocked. Toggle in **Settings ? Mirror custom fields to top-level YAML** (on by default).
 - **Step-sibling and teammate relations** *([#70](https://github.com/PixeroJan/obsidian-storyline/issues/70))* — Added `step-sibling` to the family relation list and `teammate` to the professional relation list, with matching symmetric inverses.
-- **Default scene frontmatter snippet** *([#77](https://github.com/PixeroJan/obsidian-storyline/issues/77))* — Universal Field Templates gained an optional **Default value** that is applied automatically when a new scene is created (multi-select fields accept comma-separated defaults). In addition, **Settings → Default scene frontmatter** accepts a free-form YAML block whose keys are merged into every newly created scene's frontmatter. StoryLine-owned keys (`type`, `title`, `act`, `chapter`, `sequence`, `status`, `wordcount`, …) always win on conflict, so the default snippet can never overwrite the engine's own metadata.
-- **Wordcount can now ignore comments and checkbox lines** *([#78](https://github.com/PixeroJan/obsidian-storyline/issues/78))* — Two new toggles under **Settings → Scene Cards**:
+- **Default scene frontmatter snippet** *([#77](https://github.com/PixeroJan/obsidian-storyline/issues/77))* — Universal Field Templates gained an optional **Default value** that is applied automatically when a new scene is created (multi-select fields accept comma-separated defaults). In addition, **Settings ? Default scene frontmatter** accepts a free-form YAML block whose keys are merged into every newly created scene's frontmatter. StoryLine-owned keys (`type`, `title`, `act`, `chapter`, `sequence`, `status`, `wordcount`, …) always win on conflict, so the default snippet can never overwrite the engine's own metadata.
+- **Wordcount can now ignore comments and checkbox lines** *([#78](https://github.com/PixeroJan/obsidian-storyline/issues/78))* — Two new toggles under **Settings ? Scene Cards**:
   - **Exclude `%%comments%%` from wordcount** *(default on)* — Obsidian comment blocks no longer inflate the count, so author notes and TODOs stay invisible to the manuscript total.
   - **Also ignore checkbox lines** *(default off)* — When enabled, `- [ ]` and `- [x]` lines are also stripped before counting, which is useful for outline-style scenes that mix prose with task lists.
   Both toggles flow through the central `MetadataParser.countWords` helper, so they apply consistently to scene cards, the inspector, the Writing Tracker, and exports.
@@ -905,9 +1062,9 @@ This release prepares StoryLine for submission to the **official Obsidian commun
 
 ### New Features
 
-- **Custom scene fields** *(requested by @rk-kontur, [#67](https://github.com/PixeroJan/obsidian-storyline/issues/67))* — Define your own metadata fields on scenes (Story Grid functions, Truby aspects, beat-sheet labels, genre conventions, anything you need) without overloading the title or subtitle. Manage templates from **Settings → Custom Scene Fields** or inline from the Inspector. Supports text, textarea, dropdown and multi-select types.
+- **Custom scene fields** *(requested by @rk-kontur, [#67](https://github.com/PixeroJan/obsidian-storyline/issues/67))* — Define your own metadata fields on scenes (Story Grid functions, Truby aspects, beat-sheet labels, genre conventions, anything you need) without overloading the title or subtitle. Manage templates from **Settings ? Custom Scene Fields** or inline from the Inspector. Supports text, textarea, dropdown and multi-select types.
   - **Inspector** — every scene now has a "Custom Fields" section to edit values.
-  - **Board → Group by** — dropdown and multi-select fields appear as grouping options in the Kanban board (multi-select scenes show in every matching column).
+  - **Board ? Group by** — dropdown and multi-select fields appear as grouping options in the Kanban board (multi-select scenes show in every matching column).
   - **Filters** — dropdown and multi-select fields each get a chip group in the filter panel.
   - **Scene cards** — up to three populated values appear as small badges on cards, and hovering any card shows a full summary of every custom value.
   - Values are stored under `universalFields:` in scene frontmatter; templates live in `<project>/System/field-templates.json` and sync with the rest of the project.
@@ -930,9 +1087,9 @@ This release prepares StoryLine for submission to the **official Obsidian commun
 
 ### Bug Fixes
 
-- **Board view drag-and-drop** — Dragging cards in the Kanban board now places them where you drop them. Previously the internal sort used only the sequence field (instead of act → chapter → sequence), causing cards to land at unexpected positions. Drag-and-drop also now correctly updates the chapter field and renumbers sequences within each (act, chapter) group. *(reported by @stootz)*
+- **Board view drag-and-drop** — Dragging cards in the Kanban board now places them where you drop them. Previously the internal sort used only the sequence field (instead of act ? chapter ? sequence), causing cards to land at unexpected positions. Drag-and-drop also now correctly updates the chapter field and renumbers sequences within each (act, chapter) group. *(reported by @stootz)*
 
-- **Navigator reading-order sort** — The Navigator's "Reading order" mode now sorts by act → chapter → sequence. Previously it sorted by chapter/sequence only, which could interleave scenes from different acts. *(reported by @stootz)*
+- **Navigator reading-order sort** — The Navigator's "Reading order" mode now sorts by act ? chapter ? sequence. Previously it sorted by chapter/sequence only, which could interleave scenes from different acts. *(reported by @stootz)*
 
 - **Navigator scene count** — The footer scene count now excludes corkboard sticky notes, showing only actual scenes. *(reported by @stootz)*
 
@@ -947,7 +1104,7 @@ This release prepares StoryLine for submission to the **official Obsidian commun
 
 - **Corkboard note creation** — All "+New Note" clicks now create sticky notes in the Notes/ folder, not just the first one.
 
-- **Board view sorting** — Board columns now sort scenes by act → chapter → sequence consistently.
+- **Board view sorting** — Board columns now sort scenes by act ? chapter ? sequence consistently.
 
 - **Plotgrid right-click rename** — Rename via right-click modal now applies correctly. Fixed stale closure reference by re-resolving row/column from live data at commit time.
 
@@ -955,7 +1112,7 @@ This release prepares StoryLine for submission to the **official Obsidian commun
 
 - **Plotlines pill contrast** — Subway map pills and list-view tag badges use WCAG contrast instead of hardcoded white text.
 
-- **Manuscript title sort** — Sorting by "Title" now preserves YAML title order instead of always overriding to act→chapter→sequence.
+- **Manuscript title sort** — Sorting by "Title" now preserves YAML title order instead of always overriding to act?chapter?sequence.
 
 - **Plotgrid auto-note corruption** — Fixed save race condition where creating an auto-note could cause all cells in a row to show the same content. Eliminated premature `scheduleSave()` before `linkedSceneId` is set and added double-fire guard.
 
@@ -965,26 +1122,26 @@ This release prepares StoryLine for submission to the **official Obsidian commun
 
 - **Act 6+ in dropdowns** — Act dropdown in Quick Add and Inspector now dynamically scales based on existing scenes instead of being hardcoded to 5.
 
-- **Sprint end sound** — Optional chime when the writing sprint timer reaches zero (Settings → Writing Goals). Uses a two-tone Web Audio chime.
+- **Sprint end sound** — Optional chime when the writing sprint timer reaches zero (Settings ? Writing Goals). Uses a two-tone Web Audio chime.
 
 ---
 ## Version 1.9.2
 
 ### Bug Fixes
 
-- **Setup / Payoff links** — Fixed broken references in the Sample Project. Setup/payoff ordering warnings now use full reading order (act → chapter → sequence) instead of sequence alone, eliminating false warnings. Renaming a scene now automatically updates setup/payoff references in all other scenes.
+- **Setup / Payoff links** — Fixed broken references in the Sample Project. Setup/payoff ordering warnings now use full reading order (act ? chapter ? sequence) instead of sequence alone, eliminating false warnings. Renaming a scene now automatically updates setup/payoff references in all other scenes.
 
 - **Plotgrid rename sync** — Renaming a scene no longer leaves orphaned rows in the Plot Grid. Merge mode auto-cleans orphaned rows while preserving manually added ones.
 
-- **Timeline & Board sorting** — Sorting by chapter now uses multi-key act → chapter → sequence order, fixing incorrect scene interleaving across acts.
+- **Timeline & Board sorting** — Sorting by chapter now uses multi-key act ? chapter ? sequence order, fixing incorrect scene interleaving across acts.
 
-- **Navigator sorting** — Chronological order now uses the correct fields (`chronologicalOrder` → `storyDate` → `sequence`) and displays as a flat list. "Recently edited" sort uses actual file modification time.
+- **Navigator sorting** — Chronological order now uses the correct fields (`chronologicalOrder` ? `storyDate` ? `sequence`) and displays as a flat list. "Recently edited" sort uses actual file modification time.
 
 - **Manuscript backlinks** — Obsidian's native backlink panes are now hidden inside embedded manuscript editors, removing visual clutter and gaps.
 
 - **Tag text contrast** — Tag pills, chips, and color-coded badges now automatically use black or white text based on background brightness (WCAG contrast formula), fixing unreadable light-on-light combinations.
 
-- **Resequence preserves chapters** — The Resequence button no longer assigns every scene its own chapter. It now sorts by act → chapter → sequence and renumbers scenes within each chapter, keeping your existing chapter structure intact.
+- **Resequence preserves chapters** — The Resequence button no longer assigns every scene its own chapter. It now sorts by act ? chapter ? sequence and renumbers scenes within each chapter, keeping your existing chapter structure intact.
 
 ### New Features
 
@@ -992,7 +1149,7 @@ This release prepares StoryLine for submission to the **official Obsidian commun
 
 - **Beat sheet YAML field** — When a beat sheet template is applied, the template name is stored on the project and auto-populated as a `beatsheet` field on every new scene.
 
-- **Custom scene fields** — Define your own fields for scenes (text, textarea, dropdown, or multi-select) via Settings → Field Templates. Custom fields appear in the Inspector under "Custom Fields" and are stored in YAML as `universalFields`.
+- **Custom scene fields** — Define your own fields for scenes (text, textarea, dropdown, or multi-select) via Settings ? Field Templates. Custom fields appear in the Inspector under "Custom Fields" and are stored in YAML as `universalFields`.
 
 - **Save as Template** — Right-click any scene card in the Board view and choose "Save as Template" to capture its fields and body as a reusable scene template.
 
@@ -1014,11 +1171,11 @@ This release prepares StoryLine for submission to the **official Obsidian commun
 
 ### New Features
 
-- **Custom statuses** — Define your own scene statuses (e.g. "Sent to Team", "Waiting", "Edited", "Pitched", "Published") in Settings → Scene Cards → Custom Statuses. Each custom status gets a label and color. Custom statuses appear in all status dropdowns, Board columns, filter chips, progress dots, and exports alongside the six built-in statuses. Existing projects are unaffected — the built-in statuses remain permanent and custom statuses are purely additive.
+- **Custom statuses** — Define your own scene statuses (e.g. "Sent to Team", "Waiting", "Edited", "Pitched", "Published") in Settings ? Scene Cards ? Custom Statuses. Each custom status gets a label and color. Custom statuses appear in all status dropdowns, Board columns, filter chips, progress dots, and exports alongside the six built-in statuses. Existing projects are unaffected — the built-in statuses remain permanent and custom statuses are purely additive.
 
 - **Reading order vs chronological order** — Sort terminology is now consistent across all views. "Reading order" sorts by the `chapter` YAML field (the order scenes appear in the book). "Chronological order" sorts by `sequence` / `chronologicalOrder` (the order events happen in story time). The Navigator now offers both "Reading order" and "Chronological order" sort options (replacing the old "Book order"). The Timeline view's "Reading Order" toggle now correctly sorts by chapter. The Plotlines (Storyline) view sort is renamed to "Reading order (chapter #)".
 
-- **Beat Sheet Templates discoverability** — The "Add acts or chapters" button is now available in both Corkboard and Kanban modes (previously Kanban only), with an updated tooltip mentioning Beat Sheet Templates. When adding chapters, a new "Create an empty scene per chapter" toggle optionally creates placeholder scenes so new chapters are immediately visible in all views — not just Kanban. After adding chapters, a notice directs you to Board → Kanban → Group by Chapter. HELP.md updated with step-by-step instructions and a scene ordering terminology guide.
+- **Beat Sheet Templates discoverability** — The "Add acts or chapters" button is now available in both Corkboard and Kanban modes (previously Kanban only), with an updated tooltip mentioning Beat Sheet Templates. When adding chapters, a new "Create an empty scene per chapter" toggle optionally creates placeholder scenes so new chapters are immediately visible in all views — not just Kanban. After adding chapters, a notice directs you to Board ? Kanban ? Group by Chapter. HELP.md updated with step-by-step instructions and a scene ordering terminology guide.
 
 ---
 ## Version 1.9.0
@@ -1029,7 +1186,7 @@ This release prepares StoryLine for submission to the **official Obsidian commun
 
 - **Dropdown positioning** — Autocomplete dropdowns no longer overflow below the viewport. When there isn't enough space underneath, the dropdown now appears above the input field instead.
 
-- **Resequencing across acts** — The Resequence button now applies global continuous numbering sorted by act → sequence, and keeps the chapter field in sync. Dragging cards between acts also updates both sequence and chapter correctly.
+- **Resequencing across acts** — The Resequence button now applies global continuous numbering sorted by act ? sequence, and keeps the chapter field in sync. Dragging cards between acts also updates both sequence and chapter correctly.
 
 - **Plot Grid sort order** — The sort dropdown in the Plot Grid filter bar now actually controls the row display order. Previously the selected sort was ignored during rendering.
 
@@ -1037,9 +1194,9 @@ This release prepares StoryLine for submission to the **official Obsidian commun
 
 ### New Features
 
-- **Switch Project command** — A new command palette entry "Open/Switch StoryLine Project" (`Ctrl+P` → "Switch Project") lets you quickly jump between projects.
+- **Switch Project command** — A new command palette entry "Open/Switch StoryLine Project" (`Ctrl+P` ? "Switch Project") lets you quickly jump between projects.
 
-- **Plotlines refresh button** — The Plotlines toolbar now includes a manual refresh button (↻) that forces a full re-render, useful after bulk edits.
+- **Plotlines refresh button** — The Plotlines toolbar now includes a manual refresh button (?) that forces a full re-render, useful after bulk edits.
 
 - **Multi-select field template type** — Universal field templates now support a "Multi-select (tags)" input type. Selected values display as removable pills. Options can be defined manually or sourced from a vault folder (note names become selectable items). Values are stored as a YAML list, making them queryable from Obsidian Bases.
 
@@ -1064,7 +1221,7 @@ This release prepares StoryLine for submission to the **official Obsidian commun
 
 ### New Feature
 
-- **Timeline drag-scroll settings** — Two new settings under **Settings → Timeline Drag-Scroll** let you control the auto-scroll behavior when dragging scenes near the viewport edge: **Scroll speed** (1–30 px/frame, default 8) and **Scroll zone** (20–200 px from edge, default 60).
+- **Timeline drag-scroll settings** — Two new settings under **Settings ? Timeline Drag-Scroll** let you control the auto-scroll behavior when dragging scenes near the viewport edge: **Scroll speed** (1–30 px/frame, default 8) and **Scroll zone** (20–200 px from edge, default 60).
 
 ---
 
@@ -1072,13 +1229,13 @@ This release prepares StoryLine for submission to the **official Obsidian commun
 
 ### Bug Fix
 
-- **Export order** — Export was only sorting by sequence, which caused scenes from different acts to interleave. It now sorts by act → chapter → sequence, matching the same ordering logic that ManuscriptView already uses.
+- **Export order** — Export was only sorting by sequence, which caused scenes from different acts to interleave. It now sorts by act ? chapter ? sequence, matching the same ordering logic that ManuscriptView already uses.
 
 ## Version 1.8.5
 
 ### New Features
 
-- **Show in StoryLine** — Right-click any character, location, or codex entry file (in the file explorer, tab header, or editor) and choose **Show in StoryLine** to jump directly to its detail panel. Also available in the command palette (`Ctrl+P` → "Show in StoryLine"). The command auto-detects whether the file is a character, location, or codex entry and opens the correct view.
+- **Show in StoryLine** — Right-click any character, location, or codex entry file (in the file explorer, tab header, or editor) and choose **Show in StoryLine** to jump directly to its detail panel. Also available in the command palette (`Ctrl+P` ? "Show in StoryLine"). The command auto-detects whether the file is a character, location, or codex entry and opens the correct view.
 
 - **Formatting Toolbar Toggle** — The formatting toolbar in the Manuscript view now respects the **Formatting toolbar** toggle in Settings. Previously the Manuscript view always showed the toolbar regardless of the setting.
 
@@ -1096,7 +1253,7 @@ This release prepares StoryLine for submission to the **official Obsidian commun
 
 - **Codex Linking** — Link Codex entries directly to scenes. Any enabled Codex category (Items, Creatures, Factions, or your own custom categories) can appear as a tag-pill section in the Scene Inspector sidebar, letting you associate entries with scenes just like Characters and Locations.
 
-  - **Inspector sections** — Enable a Codex category for the Inspector via **Codex → Manage Categories → Inspector** checkbox. Enabled categories appear as tag-pill inputs in the Inspector with autocomplete from your Codex entries.
+  - **Inspector sections** — Enable a Codex category for the Inspector via **Codex ? Manage Categories ? Inspector** checkbox. Enabled categories appear as tag-pill inputs in the Inspector with autocomplete from your Codex entries.
   - **Assign from detected links** — Right-click any detected link in the "Detected in text" section to assign it to a Codex category. The entry is added to the scene's `codexLinks` frontmatter automatically.
   - **Plot Grid sync** — The "Sync from Scenes" modal now includes enabled Codex categories in the "Columns from" dropdown. Sync scenes against your Items, Factions, or any custom category. Click a Codex column header to open the entry file.
   - **Stored in frontmatter** — Codex links are saved as `codexLinks` in scene YAML (e.g., `codexLinks: { items: ['Magic Sword', 'Shield'], factions: ['Rebels'] }`).
@@ -1125,7 +1282,7 @@ This release prepares StoryLine for submission to the **official Obsidian commun
 
 - **CSS layout containment** — Scene cards and timeline cards use `contain: content` to isolate browser layout recalculations, reducing paint cost as scene count grows.
 
-- **Reverse tag index** — SceneManager maintains a tag → scenes lookup index, updated incrementally on each mutation, for O(1) plotline-to-scene queries.
+- **Reverse tag index** — SceneManager maintains a tag ? scenes lookup index, updated incrementally on each mutation, for O(1) plotline-to-scene queries.
 
 ---
 
@@ -1133,7 +1290,7 @@ This release prepares StoryLine for submission to the **official Obsidian commun
 
 - **Scrivener Import** — Import a Scrivener project (.scriv folder) as a new StoryLine project. Attempts to convert scenes, characters, locations, and research notes. Supports Scrivener 2 and 3 project formats. Results may vary depending on project complexity — review imported data carefully.
   
-  - Access via **Settings → Import** or command palette → **Import Scrivener Project**.
+  - Access via **Settings ? Import** or command palette ? **Import Scrivener Project**.
 
 - **Scene Inspector sidebar** now works from Board, Timeline, and Plotgrid views (previously Manuscript only).
 
@@ -1151,13 +1308,13 @@ This release prepares StoryLine for submission to the **official Obsidian commun
 
 - **Separate Notes/ folder** — Corkboard sticky notes are now stored in a dedicated `Notes/` folder inside your project, keeping the `Scenes/` folder clean. Converting a note to a scene moves the file to `Scenes/` automatically.
 
-- **Scene Archive** — Right-click any scene in Board or Navigator and choose *Archive Scene* to move it to an `Archive/` folder. Archived scenes are removed from all views but preserved on disk. Restore them via the archive button (📦) in the Board toolbar.
+- **Scene Archive** — Right-click any scene in Board or Navigator and choose *Archive Scene* to move it to an `Archive/` folder. Archived scenes are removed from all views but preserved on disk. Restore them via the archive button (??) in the Board toolbar.
 
 - **Scene Subtitles** — An optional subtitle field (e.g. *“Three years later”*, *“Meanwhile, in Paris”*) is shown below the title on scene cards and in the Manuscript view header. Edit it in the Inspector.
 
 - **Novel Covers / Project Art** — Click the cover thumbnail (or placeholder icon) in the toolbar to pick a cover image for your project. The thumbnail appears next to the project name in the toolbar selector.
 
-- **Research Sidebar** — A dedicated right-sidebar panel for storing and browsing research while you write. Supports four post types: **Note**, **Web Clip**, **Image**, and **Question** (with open/resolved tracking). Features include free-text search, tag chip filters, type filters, and an **Auto-suggest** mode that surfaces relevant research based on the active scene's characters, location, and tags. Create, read, edit, and delete posts without leaving your writing flow. Open the panel via command palette → *Open Research Sidebar*.
+- **Research Sidebar** — A dedicated right-sidebar panel for storing and browsing research while you write. Supports four post types: **Note**, **Web Clip**, **Image**, and **Question** (with open/resolved tracking). Features include free-text search, tag chip filters, type filters, and an **Auto-suggest** mode that surfaces relevant research based on the active scene's characters, location, and tags. Create, read, edit, and delete posts without leaving your writing flow. Open the panel via command palette ? *Open Research Sidebar*.
 
 ---
 
@@ -1169,13 +1326,13 @@ Bug fixes to linkscanner and small UI improvements.
 
 ### New Features
 
-- **Focus Mode (Manuscript View)** — A glasses icon (👓) in the filter bar toggles Focus Mode. When active, surrounding UI (sidebars, ribbon, title bar, tab headers) is dimmed, darkened, and optionally blurred so you can concentrate on writing. The filter bar, scene headers, dividers, and footer are hidden. Three adjustable sliders in **Settings → Focus Mode**: Dim amount (inactive scenes), Darken amount (environment), and Blur amount (environment). A reset button restores defaults (25% / 40% / 1px).
+- **Focus Mode (Manuscript View)** — A glasses icon (??) in the filter bar toggles Focus Mode. When active, surrounding UI (sidebars, ribbon, title bar, tab headers) is dimmed, darkened, and optionally blurred so you can concentrate on writing. The filter bar, scene headers, dividers, and footer are hidden. Three adjustable sliders in **Settings ? Focus Mode**: Dim amount (inactive scenes), Darken amount (environment), and Blur amount (environment). A reset button restores defaults (25% / 40% / 1px).
 
 - **Codex Tags in Plot Grid Cells** — Every plot grid cell now automatically shows color-coded pills for characters (blue), locations (green), and codex entries (purple) detected in the cell text and/or the linked scene's body. Entity detection uses the same LinkScanner engine that powers cross-entity references. No manual tagging required.
 
-- **Two-Way Codex ↔ Prose Change Detection** — When a codex entry's content is edited after its initial creation, StoryLine flags it as "modified" on the Codex detail page and lists all scenes that reference the entry. A **"Mark as reviewed"** button clears the warning. Digests are stored per-project in `System/codex-digests.json`.
+- **Two-Way Codex ? Prose Change Detection** — When a codex entry's content is edited after its initial creation, StoryLine flags it as "modified" on the Codex detail page and lists all scenes that reference the entry. A **"Mark as reviewed"** button clears the warning. Digests are stored per-project in `System/codex-digests.json`.
 
-- **Setup & Payoff Map (Stats View)** — A new collapsible section in the Stats dashboard visualizes setup → payoff chains across your scenes. Uses `setup_scenes` and `payoff_scenes` frontmatter to draw explicit links and flags dangling payoffs with no matching setup. Click any scene name to open it.
+- **Setup & Payoff Map (Stats View)** — A new collapsible section in the Stats dashboard visualizes setup ? payoff chains across your scenes. Uses `setup_scenes` and `payoff_scenes` frontmatter to draw explicit links and flags dangling payoffs with no matching setup. Click any scene name to open it.
 
 - **Pacing Coach (Stats View)** — Added inside the Pacing & Tension section. A bar chart with conflict-presence dots highlights scenes where word count is high but no conflict is defined — potential pacing issues. Includes summary stats (average length with/without conflict) and flags specific long scenes lacking conflict.
 
@@ -1195,7 +1352,7 @@ Bug fixes to linkscanner and small UI improvements.
 
 - **Formatting Toolbar (Manuscript View)** — A built-in formatting toolbar appears above the manuscript when you click into any scene editor. Provides one-click access to common formatting commands without needing the third-party Editing Toolbar plugin (which cannot hook into embedded editors). The toolbar auto-hides when you click away from the editor.
 
-- **Formatting Toolbar in Scene Editors** — When the Editing Toolbar plugin is not installed, StoryLine now automatically opens a formatting toolbar into standard scene editor tabs (any markdown file inside the active project). This gives you formatting buttons everywhere without needing a third-party plugin. A new **Settings → Display Options → Formatting toolbar** toggle lets you turn this off if you prefer.
+- **Formatting Toolbar in Scene Editors** — When the Editing Toolbar plugin is not installed, StoryLine now automatically opens a formatting toolbar into standard scene editor tabs (any markdown file inside the active project). This gives you formatting buttons everywhere without needing a third-party plugin. A new **Settings ? Display Options ? Formatting toolbar** toggle lets you turn this off if you prefer.
 
 ## Version 1.7.1
 
@@ -1207,7 +1364,7 @@ Bug fixes to linkscanner and small UI improvements.
 
 - **Hide / Show Built-in Fields** — Declutter your character, location, and codex editors by hiding built-in fields you don't use. Every built-in field (except Name) now has a small **eye icon** that appears when you hover over the field label.
   
-  - **Hide a field** — hover over any field label and click the eye-off (👁‍🗨) icon. The field disappears from the form.
+  - **Hide a field** — hover over any field label and click the eye-off (?????) icon. The field disappears from the form.
   - **Show hidden fields** — a "Show N hidden fields" link appears at the bottom of each category section. Click it to expand the hidden fields in a dimmed container.
   - **Unhide a field** — inside the hidden-fields container, hover over the field label and click the eye icon to restore it permanently.
   - Hidden fields are grouped per view: `character`, `location`, or the codex category ID (e.g., `items`, `creatures`). Hiding a field in one category does not affect other categories.
@@ -1237,14 +1394,14 @@ Bug fixes to linkscanner and small UI improvements.
 
 - **Series Mode** — Group multiple book projects into a shared series. Books in a series share a single Codex (characters, locations, and custom categories) so every entry is available across all books without duplication.
   
-  - **Create Series** — Command palette → **Create Series from Current Project**. Wraps the active book in a new series folder, moves its Codex to the series level, and writes a `series.json` manifest.
-  - **Add to Series** — Command palette → **Add Current Project to Series**. Discovers existing series in your vault and lets you pick one. The book folder moves into the series folder and its Codex entries are migrated into the shared Codex.
-  - **Remove from Series** — Command palette → **Remove Current Project from Series**. Copies the shared Codex back into the book's local folder and moves the book out of the series folder.
+  - **Create Series** — Command palette ? **Create Series from Current Project**. Wraps the active book in a new series folder, moves its Codex to the series level, and writes a `series.json` manifest.
+  - **Add to Series** — Command palette ? **Add Current Project to Series**. Discovers existing series in your vault and lets you pick one. The book folder moves into the series folder and its Codex entries are migrated into the shared Codex.
+  - **Remove from Series** — Command palette ? **Remove Current Project from Series**. Copies the shared Codex back into the book's local folder and moves the book out of the series folder.
   - **Series badge** — When the active project belongs to a series, the project selector toolbar shows a small badge with the series name and a library icon.
   - **Transparent to all views** — Characters, Locations, and Codex views automatically resolve to the series-level Codex folder when the active project belongs to a series. No changes needed in your workflow.
   - **Pre-flight check** — Before migration, StoryLine verifies that Obsidian's "Automatically update internal links" setting is enabled, so all `[[wikilinks]]` stay valid when files move.
   - **Safe file moves** — All file operations use Obsidian's `fileManager.renameFile()` to ensure links are updated vault-wide. Duplicate filenames in the destination are skipped with a notice.
-  - **Settings → Project Management** — New section in the plugin settings tab with buttons for **Rename book**, **Create series from this book**, and **Manage series** — no need to use the command palette.
+  - **Settings ? Project Management** — New section in the plugin settings tab with buttons for **Rename book**, **Create series from this book**, and **Manage series** — no need to use the command palette.
   - **Series Management Modal** — Accessible from Settings or the Open Project modal. View, rename, and reorder books within a series, add standalone books, or remove them.
   
   Series folder structure:
@@ -1252,8 +1409,8 @@ Bug fixes to linkscanner and small UI improvements.
   ```
   StoryLine/
     My Series/
-      series.json              ← Series manifest (name, book order)
-      Codex/                   ← Shared across all books
+      series.json              ? Series manifest (name, book order)
+      Codex/                   ? Shared across all books
         Characters/
         Locations/
         [Custom]/
@@ -1292,7 +1449,7 @@ Bug fixes to linkscanner and small UI improvements.
 
 - **Range button styling** — The 7d/30d/90d/All range buttons in Writing History are now styled as text links with hover effects instead of bordered buttons, matching the rest of the UI.
 
-- **Manuscript View** — A Scrivenings-style continuous document view that displays all scenes as a single scrollable manuscript in reading order (act → chapter → sequence). Each scene is an embedded Live Preview editor — full editing with all Obsidian formatting (bold, italic, links, etc.) works inline. Scenes are separated by subtle dividers with title and status badge. Includes act and chapter headings, filter support, word count footer, and clickable scene titles to open individual files. Access via the new Manuscript tab (📖) in the view switcher between Plotlines and Codex.
+- **Manuscript View** — A Scrivenings-style continuous document view that displays all scenes as a single scrollable manuscript in reading order (act ? chapter ? sequence). Each scene is an embedded Live Preview editor — full editing with all Obsidian formatting (bold, italic, links, etc.) works inline. Scenes are separated by subtle dividers with title and status badge. Includes act and chapter headings, filter support, word count footer, and clickable scene titles to open individual files. Access via the new Manuscript tab (??) in the view switcher between Plotlines and Codex.
 
 - **Manuscript: Plain Text toggle** — A toolbar toggle that hides wiki-link underlines/colors, tag `#` prefixes, and other markup decorations so the manuscript reads like clean prose. Both links and tags appear as ordinary text while the toggle is active.
 
@@ -1300,7 +1457,7 @@ Bug fixes to linkscanner and small UI improvements.
 
 - **Scene Details Sidebar** — A standalone sidebar panel that shows the full Inspector for the currently active scene file. Open it from the **Scene Details** button in the Navigator, or via the command palette (`Open Scene Details Sidebar`). Auto-updates when you switch between scene files in the editor, so you can view and edit metadata side-by-side with your writing.
 
-- **Additional Source Folders (Experimental)** — Point StoryLine at any folder in your vault and it will recursively scan all `.md` files, automatically routing each one to the correct manager based on its frontmatter `type:` field (scene, character, location, world, or any codex category). Supports any folder structure — no need to organize files by entity type. Configure under **Settings → Advanced → Additional Source Folders** with a folder browser and autocomplete. ⚠ Experimental — back up your files before linking external folders.
+- **Additional Source Folders (Experimental)** — Point StoryLine at any folder in your vault and it will recursively scan all `.md` files, automatically routing each one to the correct manager based on its frontmatter `type:` field (scene, character, location, world, or any codex category). Supports any folder structure — no need to organize files by entity type. Configure under **Settings ? Advanced ? Additional Source Folders** with a folder browser and autocomplete. ? Experimental — back up your files before linking external folders.
 
 ### Improvements
 
@@ -1444,7 +1601,7 @@ Split no longer deletes the first half. The split button was accidentally callin
 
 ## Version 1.3.0
 
-> **⚠️ Important — Back up your StoryLine folder before updating!**
+> **?? Important — Back up your StoryLine folder before updating!**
 > 
 > This release includes a one-time automatic migration that moves per-project settings out of the shared `data.json` file and into individual `System/` files inside each project folder. This is a necessary change to make StoryLine work reliably across multiple devices (desktop, mobile, sync services).
 > 

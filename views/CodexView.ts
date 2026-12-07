@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-floating-promises, @typescript-eslint/no-misused-promises, @typescript-eslint/no-unnecessary-type-assertion -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
-import { App, ItemView, WorkspaceLeaf, Modal, Setting, Notice, TFile } from 'obsidian';
+import { App, ItemView, WorkspaceLeaf, Modal, Setting, Notice } from 'obsidian';
 import * as obsidian from 'obsidian';
 import type SceneCardsPlugin from '../main';
 import type { CodexVisualGroup } from '../settings';
@@ -7,7 +7,10 @@ import { isSectionCollapsed, rememberSectionState } from '../settings';
 import { coerceString } from '../utils/narrow';
 import { SceneManager } from '../services/SceneManager';
 import { CodexManager } from '../services/CodexManager';
+import { EntityRelationshipService } from '../services/EntityRelationshipService';
 import { CodexEntry, CodexCategoryDef, CodexFieldCategory, CodexFieldDef, BUILTIN_CODEX_CATEGORIES, makeCustomCodexCategory, CODEX_ICON_OPTIONS } from '../models/Codex';
+import { EntityRelation, mergeEntityRelations, normalizeEntityRelations } from '../models/EntityRelation';
+import { inferCategoryForType, RELATION_TYPES_BY_CATEGORY } from '../models/Character';
 import { CODEX_VIEW_TYPE, CHARACTER_VIEW_TYPE, LOCATION_VIEW_TYPE } from '../constants';
 import { renderViewSwitcher } from '../components/ViewSwitcher';
 import { applyMobileClass } from '../components/MobileAdapter';
@@ -16,6 +19,8 @@ import { AddFieldModal } from '../components/AddFieldModal';
 import { attachTooltip } from '../components/Tooltip';
 import { attachCodexVisualGroupReorder } from '../components/CodexVisualGroupManager';
 import { openConfirmModal } from '../components/ConfirmModal';
+import { renderEntityReferencesPanel } from '../components/EntityReferencesPanel';
+import { InlineSuggest } from '../components/InlineSuggest';
 import {
     CUSTOM_SECTION_KEY_SEP,
     renderCustomSectionsAtSlot,
@@ -39,7 +44,9 @@ export class CodexView extends ItemView {
     private plugin: SceneCardsPlugin;
     private sceneManager: SceneManager;
     private codexManager: CodexManager;
+    private relationshipService: EntityRelationshipService;
     private rootContainer: HTMLElement | null = null;
+    private relationSnapshots = new Map<string, EntityRelation[]>();
 
     /** File path of the currently-selected entry, or null for overview */
     private selectedEntry: string | null = null;
@@ -105,6 +112,7 @@ export class CodexView extends ItemView {
         this.plugin = plugin;
         this.sceneManager = sceneManager;
         this.codexManager = plugin.codexManager;
+        this.relationshipService = new EntityRelationshipService(plugin.characterManager, this.codexManager);
     }
 
     getViewType(): string { return CODEX_VIEW_TYPE; }
@@ -668,6 +676,9 @@ export class CodexView extends ItemView {
         }
 
         const draft: CodexEntry = { ...entry };
+        if (!this.relationSnapshots.has(entry.filePath)) {
+            this.relationSnapshots.set(entry.filePath, normalizeEntityRelations(entry.relations).map(relation => ({ ...relation })));
+        }
         this._undoSnapshot = { ...entry };
         this._pendingDraft = draft;
 
@@ -776,13 +787,15 @@ export class CodexView extends ItemView {
             this.renderHiddenCategoriesToggle(formPanel, hiddenCategoryList, draft, catDef);
         }
 
+        this.renderRelationsEditor(formPanel, draft);
+
         // Books (series-ready)
         this.renderBooksField(formPanel, draft);
 
         // Side panel — gallery + notes + references
         this.renderGallerySection(sidePanel, draft);
         this.renderNotesSection(sidePanel, draft);
-        this.renderReferencesPanel(sidePanel, entry.name);
+        this.renderReferencesPanel(sidePanel, entry);
 
         // Show stale-entry warning if codex content changed since last review
         void this.renderStaleWarning(sidePanel, entry);
@@ -886,8 +899,8 @@ export class CodexView extends ItemView {
 
             // Filter hidden fields
             const hiddenKeys = this.plugin.settings.hiddenFields[catDef.id] ?? [];
-            const visibleFields = cat.fields.filter(f => !hiddenKeys.includes(f.key));
-            const hiddenFieldsInCat = cat.fields.filter(f => hiddenKeys.includes(f.key));
+            const visibleFields = cat.fields.filter(f => f.key !== 'relations' && f.key !== 'entityId' && !hiddenKeys.includes(f.key));
+            const hiddenFieldsInCat = cat.fields.filter(f => f.key !== 'relations' && f.key !== 'entityId' && hiddenKeys.includes(f.key));
 
             // Render fields in user-defined merged order (built-in + universal).
             // Issue #92 follow-up — universal fields can be moved past built-ins
@@ -1233,7 +1246,7 @@ export class CodexView extends ItemView {
         // `value` is the coerced string used by text / dropdown paths; the
         // checkbox path reads `rawValue` to detect the actual boolean.
         const rawValue = draft.universalFields[tpl.id];
-        const value: string = typeof rawValue === 'string' ? rawValue : '';
+        const value: string = typeof rawValue === 'string' || typeof rawValue === 'number' ? String(rawValue) : '';
 
         const row = parent.createDiv('codex-field-row codex-universal-field-row');
 
@@ -1448,6 +1461,19 @@ export class CodexView extends ItemView {
                 this.scheduleSave(draft);
                 autoGrow();
             });
+        } else if (tpl.type === 'number') {
+            const input = row.createEl('input', {
+                cls: 'codex-field-input',
+                type: 'number',
+                attr: { placeholder: tpl.placeholder, step: 'any' },
+            });
+            input.value = value;
+            input.addEventListener('input', () => {
+                const parsed = input.value.trim() === '' ? undefined : Number(input.value);
+                if (parsed === undefined || !Number.isFinite(parsed)) delete draft.universalFields![tpl.id];
+                else draft.universalFields![tpl.id] = parsed;
+                this.scheduleSave(draft);
+            });
         } else if (tpl.type === 'checkbox') {
             const checked = rawValue === true || rawValue === 'true' || rawValue === 'yes';
             const wrap = row.createDiv('codex-field-checkbox-wrap');
@@ -1524,7 +1550,7 @@ export class CodexView extends ItemView {
                 cls: 'codex-field-input',
                 attr: { type: 'text', placeholder: `Value for ${fieldName}` },
             });
-            input.value = fieldValue;
+            input.value = String(fieldValue);
             input.addEventListener('input', () => {
                 if (!draft.custom) draft.custom = {};
                 draft.custom[fieldName] = input.value;
@@ -1854,7 +1880,7 @@ export class CodexView extends ItemView {
 
         const textarea = section.createEl('textarea', {
             cls: 'codex-notes-textarea',
-            attr: { placeholder: 'Free-form notes (markdown)…', rows: '8' },
+            attr: { placeholder: 'Free-form notes (Markdown)…', rows: '8' },
         });
         textarea.value = draft.notes || '';
         textarea.addEventListener('input', () => {
@@ -1944,36 +1970,155 @@ export class CodexView extends ItemView {
         modal.open();
     }
 
-    private renderReferencesPanel(container: HTMLElement, entityName: string): void {
-        const index = this.plugin.linkScanner.buildEntityIndex();
-        const refs = index.get(entityName.toLowerCase());
-        if (!refs || refs.length === 0) return;
+    private renderReferencesPanel(container: HTMLElement, entry: CodexEntry): void {
+        renderEntityReferencesPanel({
+            container,
+            plugin: this.plugin,
+            entityName: entry.name,
+            entityPath: entry.filePath,
+            panelClass: 'codex-references-panel',
+            onOpenReference: reference => {
+                if (reference.type === 'scene') this.app.workspace.openLinkText(reference.filePath, '', false);
+                else void this.plugin.showEntityDetails(reference.filePath);
+            },
+            onRefresh: () => {
+                if (this.rootContainer) this.renderView(this.rootContainer);
+            },
+        });
+    }
 
-        const section = container.createDiv('codex-references-panel');
-        section.createEl('h3', { text: 'Referenced by' });
-
-        const groups: Record<string, typeof refs> = {};
-        for (const ref of refs) {
-            const label = ref.type === 'codex' && ref.codexCategory
-                ? ref.codexCategory
-                : ref.type;
-            if (!groups[label]) groups[label] = [];
-            groups[label].push(ref);
+    private renderRelationsEditor(container: HTMLElement, draft: CodexEntry): void {
+        const section = container.createDiv('codex-relations-section');
+        section.createEl('h4', { cls: 'codex-relations-title', text: 'Relationships' });
+        const list = section.createDiv('character-tag-list relation-builder-list');
+        const entities = this.relationshipService.getEntities()
+            .filter(entity => entity.filePath !== draft.filePath);
+        const targetLabels = this.relationshipService.getDisplayLabels(entities);
+        const relationTypes = new Set<string>(Object.values(RELATION_TYPES_BY_CATEGORY).flat());
+        for (const entity of entities) {
+            for (const relation of normalizeEntityRelations(entity.relations)) relationTypes.add(relation.type);
         }
+        const datalistId = `codex-relations-types-${draft.filePath.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+        const datalist = section.createEl('datalist', { attr: { id: datalistId } });
+        for (const type of Array.from(relationTypes).sort()) datalist.createEl('option', { value: type });
 
-        for (const [groupLabel, groupRefs] of Object.entries(groups)) {
-            const groupEl = section.createDiv('reference-group');
-            groupEl.createEl('h4', { text: groupLabel.charAt(0).toUpperCase() + groupLabel.slice(1) });
-            const list = groupEl.createEl('ul', { cls: 'reference-list' });
-            for (const ref of groupRefs) {
-                const li = list.createEl('li');
-                const link = li.createEl('a', { text: ref.name, cls: 'reference-link' });
-                link.addEventListener('click', (e) => {
-                    e.preventDefault();
-                    this.app.workspace.openLinkText(ref.filePath, '', false);
+        const relations = normalizeEntityRelations(draft.relations);
+        const targetSuggests: InlineSuggest[] = [];
+        const commit = () => {
+            draft.relations = normalizeEntityRelations(relations);
+            this.scheduleSave(draft);
+        };
+
+        const renderRows = () => {
+            for (const suggest of targetSuggests) suggest.destroy();
+            targetSuggests.length = 0;
+            list.empty();
+            for (let index = 0; index < relations.length; index++) {
+                const relation = relations[index];
+                const row = list.createDiv('relation-builder-item codex-relation-builder-item');
+                row.draggable = false;
+                const inline = row.createDiv('relation-builder-inline-row');
+                const typeInput = inline.createEl('input', {
+                    cls: 'character-field-input relation-builder-type',
+                    attr: { type: 'text', list: datalistId, placeholder: 'Relationship type' },
+                });
+                typeInput.value = relation.type;
+
+                const targetInput = inline.createEl('input', {
+                    cls: 'character-field-input relation-builder-target',
+                    type: 'text',
+                    attr: { placeholder: 'Search characters and Codex' },
+                });
+                const selectedTarget = this.relationshipService.getTarget(relation);
+                let selectedTargetLabel = selectedTarget
+                    ? targetLabels.get(selectedTarget.filePath) || selectedTarget.name
+                    : relation.target ? `${relation.target} (unresolved)` : '';
+                targetInput.value = selectedTargetLabel;
+                targetSuggests.push(new InlineSuggest({
+                    inputEl: targetInput,
+                    getSuggestions: () => entities.map(entity => entity.filePath),
+                    getDisplayLabel: filePath => targetLabels.get(filePath) || filePath,
+                    placeholder: 'Search characters and Codex',
+                    allowNew: false,
+                    minChars: 1,
+                    maxVisible: 40,
+                    onSelect: value => {
+                        const target = entities.find(entity => entity.filePath === value || targetLabels.get(entity.filePath) === value);
+                        if (!target) {
+                            targetInput.value = selectedTargetLabel;
+                            return;
+                        }
+                        const label = targetLabels.get(target.filePath) || target.name;
+                        if (relation.targetId === target.entityId && relation.targetType === target.type) {
+                            selectedTargetLabel = label;
+                            targetInput.value = label;
+                            return;
+                        }
+                        targetInput.value = label;
+                        this._lastSaveTime = Date.now();
+                        void this.relationshipService.setTarget(draft, relation, target).then(() => {
+                            selectedTargetLabel = label;
+                            commit();
+                        }).catch(error => {
+                            targetInput.value = selectedTargetLabel;
+                            console.error('StoryLine Codex: failed to select relationship target', error);
+                        });
+                    },
+                    onDismiss: () => { targetInput.value = selectedTargetLabel; },
+                }));
+
+                const removeButton = inline.createEl('button', {
+                    cls: 'character-custom-remove relation-builder-remove',
+                    text: '×',
+                    attr: { title: 'Remove relationship', 'aria-label': 'Remove relationship' },
+                });
+                const options = row.createDiv('relation-builder-options');
+                const twoWayLabel = options.createEl('label', { cls: 'relation-builder-two-way' });
+                const twoWay = twoWayLabel.createEl('input', { type: 'checkbox' });
+                twoWay.checked = relation.twoWay !== false;
+                twoWayLabel.createSpan({ text: 'Two-way relationship' });
+                const inverseInput = options.createEl('input', {
+                    cls: 'character-field-input relation-builder-inverse-input',
+                    attr: { type: 'text', placeholder: 'Inverse label (optional)' },
+                });
+                inverseInput.value = relation.inverseType ?? '';
+                inverseInput.disabled = !twoWay.checked;
+
+                typeInput.addEventListener('input', () => {
+                    relation.type = typeInput.value;
+                    relation.category = inferCategoryForType(typeInput.value);
+                    commit();
+                });
+                twoWay.addEventListener('change', () => {
+                    if (twoWay.checked) delete relation.twoWay;
+                    else relation.twoWay = false;
+                    inverseInput.disabled = !twoWay.checked;
+                    commit();
+                });
+                inverseInput.addEventListener('input', () => {
+                    if (inverseInput.value.trim()) relation.inverseType = inverseInput.value;
+                    else delete relation.inverseType;
+                    commit();
+                });
+                removeButton.addEventListener('click', () => {
+                    relations.splice(index, 1);
+                    commit();
+                    renderRows();
                 });
             }
-        }
+        };
+
+        const addButton = section.createEl('button', {
+            cls: 'character-custom-add-btn codex-relation-add',
+            text: 'Add relationship',
+        });
+        addButton.addEventListener('click', () => {
+            relations.push({ category: 'custom', type: '', target: '' });
+            renderRows();
+            list.querySelector<HTMLInputElement>('.relation-builder-type:last-of-type')?.focus();
+        });
+
+        renderRows();
     }
 
     // ── Stale codex entry warning ──────────────────────
@@ -2016,7 +2161,7 @@ export class CodexView extends ItemView {
 
     private openManageCategoriesModal(): void {
         const modal = new Modal(this.app);
-        modal.titleEl.setText('Manage codex categories');
+        modal.titleEl.setText('Manage Codex categories');
         this.renderCategoryManager(modal.contentEl, modal);
         modal.open();
     }
@@ -2026,7 +2171,7 @@ export class CodexView extends ItemView {
         el.addClass('codex-category-manager');
 
         el.createEl('h4', { text: 'Enabled categories' });
-        el.createEl('p', { cls: 'setting-item-description', text: 'Toggle categories to show in the codex. Use the sidebar toggle to also show them in the scene inspector.' });
+        el.createEl('p', { cls: 'setting-item-description', text: 'Toggle categories to show in the Codex. Use the sidebar toggle to also show them in the scene inspector.' });
 
         const enabled = new Set(this.plugin.settings.codexEnabledCategories);
         const sidebarSet = new Set(this.plugin.settings.codexSidebarCategories || []);
@@ -2224,7 +2369,7 @@ export class CodexView extends ItemView {
 
     private openManageVisualGroupsModal(): void {
         if (!this.activeCategory) {
-            new Notice('Select a codex category before managing visual groups.');
+            new Notice('Select a Codex category before managing visual groups.');
             return;
         }
         const modal = new Modal(this.app);
@@ -2240,7 +2385,7 @@ export class CodexView extends ItemView {
         el.addClass('codex-category-manager');
         el.createEl('p', {
             cls: 'setting-item-description',
-            text: 'Create named display groups for this category. Groups only change the codex view and do not modify entry files.',
+            text: 'Create named display groups for this category. Groups only change the Codex view and do not modify entry files.',
         });
 
         const groups = this.getVisualGroups();
@@ -2431,7 +2576,20 @@ export class CodexView extends ItemView {
 
     private async executeSave(draft: CodexEntry): Promise<void> {
         try {
+            const oldRelations = this.relationSnapshots.get(draft.filePath) ?? [];
+            const latestRelations = normalizeEntityRelations(
+                this.codexManager.getEntry(draft.filePath)?.relations,
+            );
+            draft.relations = mergeEntityRelations(oldRelations, draft.relations, latestRelations);
+            const preparedRelations = await this.relationshipService.prepareRelations(draft);
+            draft.relations = preparedRelations.length ? preparedRelations : undefined;
             await this.codexManager.saveEntry(draft);
+            await this.relationshipService.syncChanges(
+                draft,
+                latestRelations.filter(relation => !!relation.targetId),
+                preparedRelations.filter(relation => !!relation.targetId),
+            );
+            this.relationSnapshots.set(draft.filePath, preparedRelations.map(relation => ({ ...relation })));
             this._lastSaveTime = Date.now();
             this._pendingDraft = null;
         } catch (err) {

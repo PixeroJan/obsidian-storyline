@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-floating-promises, @typescript-eslint/no-misused-promises, @typescript-eslint/no-unnecessary-type-assertion, @typescript-eslint/no-unused-vars -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
-import { ItemView, WorkspaceLeaf, WorkspaceSplit, MarkdownRenderer, TFile, setIcon, Notice } from 'obsidian';
+import { Editor, ItemView, WorkspaceLeaf, WorkspaceSplit, MarkdownRenderer, TFile, setIcon, Notice, Menu } from 'obsidian';
 import { EditorView, Decoration } from '@codemirror/view';
 import { RangeSetBuilder, StateEffect, Compartment, EditorSelection } from '@codemirror/state';
 import { syntaxTree } from '@codemirror/language';
@@ -12,6 +12,9 @@ import { buildFormattingToolbar } from '../components/FormattingToolbar';
 import { compareActChapter, getActDisplayLabel } from '../utils/actChapter';
 import SceneCardsPlugin from '../main';
 import { MANUSCRIPT_VIEW_TYPE } from '../constants';
+import { openStructureLabelModal } from '../components/StructureLabelModal';
+import { getChapterDisplayLabel } from '../utils/actChapter';
+import { findCommentSourceOffset } from '../components/CommentsPanel';
 
 /**
  * Discussion #183 — module-level cursor/scroll snapshot.
@@ -52,6 +55,7 @@ export class ManuscriptView extends ItemView {
     private editorResizeObservers: Map<string, ResizeObserver> = new Map();
     /** Mount attempt IDs by path (prevents duplicate async mounts) */
     private mountingPaths: Map<string, symbol> = new Map();
+    private editorMountPromises: Map<string, Promise<void>> = new Map();
     private _hasActiveFocus = false;
     /** Prevents refresh() from running during initial mount sequence */
     private _isMounting = false;
@@ -97,6 +101,7 @@ export class ManuscriptView extends ItemView {
     private searchMatchTotal = 0;
     /** Flat list of matches: {path, from, to} */
     private searchMatches: { path: string; from: number; to: number }[] = [];
+    private searchNavigationToken = 0;
 
     constructor(leaf: WorkspaceLeaf, plugin: SceneCardsPlugin, sceneManager: SceneManager) {
         super(leaf);
@@ -173,6 +178,7 @@ export class ManuscriptView extends ItemView {
     }
 
     private detachAllEmbedded(): void {
+        this.searchNavigationToken++;
         // Bump the mount token so any in-flight mountEditor() call knows
         // its container/leaf is being torn down and bails out instead of
         // writing into a detached DOM tree.
@@ -186,6 +192,7 @@ export class ManuscriptView extends ItemView {
         }
         this.editorResizeObservers.clear();
         this.mountingPaths.clear();
+        this.editorMountPromises.clear();
         this._lazyMounting = false;
     }
 
@@ -424,7 +431,7 @@ export class ManuscriptView extends ItemView {
                 cls: 'sl-manuscript-empty',
                 text: 'No scenes match the current filters.',
             });
-            this.footerEl.setText('0 Words');
+            this.footerEl.setText('0 words');
             return;
         }
 
@@ -476,11 +483,32 @@ export class ManuscriptView extends ItemView {
                 lastChapter = scene.chapter;
                 if (prevBlock) prevBlock.classList.add('is-before-divider');
                 const chapDiv = this.scrollArea.createDiv('sl-manuscript-chapter-divider');
-                const chapLabel = this.sceneManager.getChapterLabel(Number(scene.chapter));
+                const chapterNum = Number(scene.chapter);
+                const chapLabel = Number.isFinite(chapterNum) ? this.sceneManager.getChapterLabel(chapterNum) : undefined;
                 chapDiv.createSpan({
                     cls: 'sl-manuscript-chapter-label',
-                    text: chapLabel ? `Chapter ${scene.chapter}: ${chapLabel}` : `Chapter ${scene.chapter}`,
+                    text: getChapterDisplayLabel(scene.chapter, chapLabel),
                 });
+                if (Number.isFinite(chapterNum)) {
+                    chapDiv.addEventListener('contextmenu', event => {
+                        event.preventDefault();
+                        const menu = new Menu();
+                        menu.addItem(item => item
+                            .setTitle('Rename chapter')
+                            .setIcon('pencil')
+                            .onClick(() => openStructureLabelModal(
+                                this.app,
+                                'Chapter',
+                                chapterNum,
+                                chapLabel || '',
+                                async label => {
+                                    await this.sceneManager.setChapterLabel(chapterNum, label);
+                                    this.refresh();
+                                },
+                            )));
+                        menu.showAtMouseEvent(event);
+                    });
+                }
             }
 
             // Scene block
@@ -558,6 +586,24 @@ export class ManuscriptView extends ItemView {
 
     /** Mount a real Obsidian MarkdownView (Live Preview) inside the given container */
     private async mountEditor(container: HTMLElement, filePath: string): Promise<void> {
+        if (this.embeddedLeaves.has(filePath)) return;
+        const existingMount = this.editorMountPromises.get(filePath);
+        if (existingMount) {
+            await existingMount;
+            return;
+        }
+        const mountPromise = this.mountEditorInternal(container, filePath);
+        this.editorMountPromises.set(filePath, mountPromise);
+        try {
+            await mountPromise;
+        } finally {
+            if (this.editorMountPromises.get(filePath) === mountPromise) {
+                this.editorMountPromises.delete(filePath);
+            }
+        }
+    }
+
+    private async mountEditorInternal(container: HTMLElement, filePath: string): Promise<void> {
         if (this.embeddedLeaves.has(filePath) || this.mountingPaths.has(filePath)) return;
         const mountId = Symbol('mount');
         this.mountingPaths.set(filePath, mountId);
@@ -977,6 +1023,7 @@ export class ManuscriptView extends ItemView {
             this.searchInput?.select();
             if (this.searchInput && this.searchInput.value) this.runSearch();
         } else {
+            this.searchNavigationToken++;
             this.clearSearchHighlights();
         }
     }
@@ -988,6 +1035,7 @@ export class ManuscriptView extends ItemView {
 
     /** Close the search panel. */
     private closeSearch(): void {
+        this.searchNavigationToken++;
         this.searchPanel?.setCssStyles({ display: 'none' });
         this.clearSearchHighlights();
         this.searchMatches = [];
@@ -1035,6 +1083,7 @@ export class ManuscriptView extends ItemView {
      * without scrolling every scene into view first.
      */
     private runSearch(): void {
+        this.searchNavigationToken++;
         this.clearSearchHighlights();
         this.searchMatches = [];
         const re = this.buildSearchRegex();
@@ -1106,21 +1155,24 @@ export class ManuscriptView extends ItemView {
     }
 
     /** Apply CM6 selection-based highlight to the current match. */
-    private applySearchHighlights(): void {
-        if (this.searchMatchIndex < 0 || this.searchMatchIndex >= this.searchMatches.length) return;
-        const match = this.searchMatches[this.searchMatchIndex];
+    private applySearchHighlights(
+        match = this.searchMatches[this.searchMatchIndex],
+        scrollIntoView = true,
+    ): EditorView | null {
+        if (!match) return null;
         const leaf = this.embeddedLeaves.get(match.path);
-        if (!leaf) return;
+        if (!leaf) return null;
         const cm = this.getCmView(leaf);
-        if (!cm) return;
+        if (!cm) return null;
         cm.dispatch({
             selection: EditorSelection.single(match.from, match.to),
-            scrollIntoView: true,
+            scrollIntoView,
         });
         // Do NOT call cm.focus() here — doing so while the user is typing
         // in the search input steals focus after the first keystroke
         // (Issue #195). Focus is only moved to the editor when the user
         // explicitly navigates to a match via scrollToMatch().
+        return cm;
     }
 
     /** Clear search highlights by collapsing selections in all editors. */
@@ -1138,6 +1190,7 @@ export class ManuscriptView extends ItemView {
     /** Scroll the manuscript so the given match is visible. */
     private async scrollToMatch(idx: number): Promise<void> {
         if (idx < 0 || idx >= this.searchMatches.length) return;
+        const navigationToken = ++this.searchNavigationToken;
         const match = this.searchMatches[idx];
         // Ensure the scene editor is mounted so we can highlight the match.
         if (!this.embeddedLeaves.has(match.path)) {
@@ -1147,21 +1200,26 @@ export class ManuscriptView extends ItemView {
             const editorWrap = block?.querySelector('.sl-manuscript-editor-wrap') as HTMLElement | null;
             if (editorWrap) await this.mountEditor(editorWrap, match.path);
         }
-        const block = this.scrollArea?.querySelector(
-            `[data-scene-path="${CSS.escape(match.path)}"]`
-        ) as HTMLElement | null;
-        if (block) block.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        // Give the editor a frame to lay out before selecting. Focus the
-        // editor here because this is an explicit navigation action (next/
-        // previous match), unlike runSearch() which must keep focus in the
-        // search input while the user types.
-        window.requestAnimationFrame(() => {
-            this.applySearchHighlights();
-            const leaf = this.embeddedLeaves.get(match.path);
-            if (leaf) {
-                const cm = this.getCmView(leaf);
-                cm?.focus();
-            }
+        if (navigationToken !== this.searchNavigationToken || this.searchMatches[idx] !== match) return;
+        const cm = this.applySearchHighlights(match, false);
+        if (!cm) return;
+        cm.focus();
+
+        // Let the newly mounted editor finish its first layout before measuring the match.
+        await new Promise<void>(resolve => {
+            window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()));
+        });
+        if (navigationToken !== this.searchNavigationToken || this.searchMatches[idx] !== match) return;
+
+        const scrollArea = this.scrollArea;
+        const coords = cm.coordsAtPos(match.from);
+        if (!scrollArea || !coords) return;
+        const viewport = scrollArea.getBoundingClientRect();
+        const matchCenter = (coords.top + coords.bottom) / 2;
+        const viewportCenter = viewport.top + scrollArea.clientHeight / 2;
+        scrollArea.scrollTo({
+            top: scrollArea.scrollTop + matchCenter - viewportCenter,
+            behavior: 'smooth',
         });
     }
 
@@ -1286,6 +1344,7 @@ export class ManuscriptView extends ItemView {
 
         if (this._focusMode) {
             body.addClass('sl-focus-active-global');
+            body.toggleClass('sl-focus-dim-text', s.focusDimText === true);
 
             const darkenFilter = darken > 0 ? `brightness(${1 - darken})` : '';
             const blurFilter = blur > 0 ? `blur(${blur}px)` : '';
@@ -1297,13 +1356,16 @@ export class ManuscriptView extends ItemView {
             body.style.setProperty('--sl-focus-toolbar-opacity', String(opacity));
             body.style.setProperty('--sl-focus-bg', darkBg);
             body.style.setProperty('--sl-focus-filter', combinedFilter);
+            body.style.setProperty('--sl-focus-text-opacity', String((s.focusTextOpacity ?? 35) / 100));
             body.toggleClass('sl-focus-has-darken', darken > 0);
         } else {
             body.removeClass('sl-focus-active-global');
             body.removeClass('sl-focus-has-darken');
+            body.removeClass('sl-focus-dim-text');
             body.style.removeProperty('--sl-focus-toolbar-opacity');
             body.style.removeProperty('--sl-focus-bg');
             body.style.removeProperty('--sl-focus-filter');
+            body.style.removeProperty('--sl-focus-text-opacity');
         }
     }
 
@@ -1362,14 +1424,55 @@ export class ManuscriptView extends ItemView {
      * Scroll the manuscript to bring the given scene into view.
      * Called by the Navigator when a scene is clicked while Manuscript is active.
      */
-    scrollToScene(filePath: string): void {
-        if (!this.scrollArea) return;
-        const block = this.scrollArea.querySelector(
+    async scrollToScene(filePath: string): Promise<void> {
+        const scrollArea = this.scrollArea;
+        if (!scrollArea) return;
+        const block = scrollArea.querySelector(
             `[data-scene-path="${CSS.escape(filePath)}"]`
         ) as HTMLElement | null;
-        if (block) {
-            block.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (!block) return;
+
+        const editorWrap = block.querySelector('.sl-manuscript-editor-wrap') as HTMLElement | null;
+        const alignBlock = (behavior: ScrollBehavior): void => {
+            if (!this.scrollArea || !block.isConnected) return;
+            const blockTop = block.getBoundingClientRect().top - scrollArea.getBoundingClientRect().top + scrollArea.scrollTop;
+            scrollArea.scrollTo({ top: blockTop, behavior });
+        };
+
+        alignBlock('auto');
+        if (editorWrap && !this.embeddedLeaves.has(filePath)) {
+            await this.mountEditor(editorWrap, filePath);
         }
+
+        const waitForLayout = () => new Promise<void>(resolve => {
+            window.requestAnimationFrame(() => window.requestAnimationFrame(() => resolve()));
+        });
+        for (let attempt = 0; attempt < 4; attempt++) {
+            await waitForLayout();
+            const mounting = Array.from(this.editorMountPromises.values());
+            if (mounting.length === 0) break;
+            await Promise.all(mounting);
+        }
+
+        alignBlock('smooth');
+    }
+
+    async scrollToComment(filePath: string, commentId: string): Promise<boolean> {
+        const block = this.scrollArea?.querySelector(`[data-scene-path="${CSS.escape(filePath)}"]`);
+        if (!block) return false;
+        await this.scrollToScene(filePath);
+
+        const leaf = this.embeddedLeaves.get(filePath);
+        const editor = (leaf?.view as unknown as { editor?: Editor } | undefined)?.editor;
+        if (!editor) return false;
+        const offset = findCommentSourceOffset(editor.getValue(), commentId);
+        if (offset < 0) return false;
+
+        const position = editor.offsetToPos(offset);
+        editor.setCursor(position);
+        editor.scrollIntoView({ from: position, to: position }, true);
+        editor.focus();
+        return true;
     }
 
     // ── Discussion #183 — cursor / scroll position resume ────────────

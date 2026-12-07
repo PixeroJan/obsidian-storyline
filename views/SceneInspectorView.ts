@@ -4,6 +4,8 @@ import type SceneCardsPlugin from '../main';
 import { SceneManager } from '../services/SceneManager';
 import { InspectorComponent } from '../components/Inspector';
 import { InfoPanelComponent } from '../components/InfoPanel';
+import { CommentsPanelComponent, findSceneBodyStart } from '../components/CommentsPanel';
+import type { CommentDocument } from '../components/CommentsPanel';
 import { ResearchView } from './ResearchView';
 import { HelpView } from './HelpView';
 import { ManuscriptView } from './ManuscriptView';
@@ -18,12 +20,13 @@ import {
     NOTES_VIEW_TYPE,
 } from '../constants';
 
-type InspectorTab = 'synopsis' | 'notes' | 'details' | 'research' | 'help';
+type InspectorTab = 'synopsis' | 'notes' | 'comments' | 'details' | 'research' | 'help';
 
 const TAB_DEFS: { id: InspectorTab; label: string; icon: string; popOutType?: string }[] = [
     { id: 'details',  label: 'Details',  icon: 'list',         popOutType: DETAILS_VIEW_TYPE },
     { id: 'synopsis', label: 'Synopsis', icon: 'scroll-text',  popOutType: SYNOPSIS_VIEW_TYPE },
     { id: 'notes',    label: 'Notes',    icon: 'sticky-note',  popOutType: NOTES_VIEW_TYPE },
+    { id: 'comments', label: 'Comments', icon: 'message-square-text' },
     { id: 'research', label: 'Research', icon: 'library-big',  popOutType: RESEARCH_VIEW_TYPE },
     { id: 'help',     label: 'Help',     icon: 'help-circle',  popOutType: HELP_VIEW_TYPE },
 ];
@@ -43,6 +46,7 @@ export class SceneInspectorView extends ItemView {
 
     private synopsisPanel: InfoPanelComponent | null = null;
     private notesPanel: InfoPanelComponent | null = null;
+    private commentsPanel: CommentsPanelComponent | null = null;
     private inspectorComponent: InspectorComponent | null = null;
     private researchView: ResearchView | null = null;
     private helpView: HelpView | null = null;
@@ -51,6 +55,7 @@ export class SceneInspectorView extends ItemView {
     private tabPanels: Record<InspectorTab, HTMLElement | null> = {
         synopsis: null,
         notes: null,
+        comments: null,
         details: null,
         research: null,
         help: null,
@@ -60,6 +65,7 @@ export class SceneInspectorView extends ItemView {
 
     /** Timestamp (ms) of last user-initiated edit inside the inspector. */
     private lastEditTime = 0;
+    private commentsEditorRefreshTimer: number | null = null;
 
     constructor(leaf: WorkspaceLeaf, plugin: SceneCardsPlugin, sceneManager: SceneManager) {
         super(leaf);
@@ -116,6 +122,16 @@ export class SceneInspectorView extends ItemView {
         const notesPanelEl = panelsHost.createDiv('sl-inspector-panel sl-info-panel-host sl-inspector-panel-notes');
         this.tabPanels.notes = notesPanelEl;
         this.notesPanel = new InfoPanelComponent(notesPanelEl, this.plugin, this.sceneManager, 'notes');
+
+        // Scribe comments are inline HTML in the scene body, so this panel
+        // mutates only comment tags and leaves surrounding Markdown intact.
+        const commentsPanelEl = panelsHost.createDiv('sl-inspector-panel');
+        this.tabPanels.comments = commentsPanelEl;
+        this.commentsPanel = new CommentsPanelComponent(commentsPanelEl, this.plugin, () => {
+            this.lastEditTime = Date.now();
+        }, (filePath, commentId) => {
+            void this.plugin.openCommentInText(filePath, commentId);
+        });
 
         // Details tab — wraps the existing InspectorComponent
         const detailsPanelEl = panelsHost.createDiv('sl-inspector-panel');
@@ -202,6 +218,23 @@ export class SceneInspectorView extends ItemView {
             })
         );
 
+        this.registerEvent(
+            this.app.workspace.on('editor-change', (editor, info) => {
+                if (this.activeTab !== 'comments') return;
+                const scene = this.commentsPanel?.getCurrentScene();
+                if (!scene || info.file?.path !== scene.filePath) return;
+                if (this.commentsEditorRefreshTimer !== null) {
+                    window.clearTimeout(this.commentsEditorRefreshTimer);
+                }
+                this.commentsEditorRefreshTimer = window.setTimeout(() => {
+                    this.commentsEditorRefreshTimer = null;
+                    const current = this.commentsPanel?.getCurrentScene();
+                    if (!current || current.filePath !== info.file?.path) return;
+                    this.showComments(current, editor.getValue());
+                }, 150);
+            })
+        );
+
         // Listen for Manuscript focused-scene changes.
         this.registerEvent(
             (this.app.workspace as unknown as { on: (ev: string, cb: (filePath: string) => void) => EventRef }).on('storyline:manuscript-focus', (filePath: string) => {
@@ -222,6 +255,10 @@ export class SceneInspectorView extends ItemView {
     }
 
     async onClose(): Promise<void> {
+        if (this.commentsEditorRefreshTimer !== null) {
+            window.clearTimeout(this.commentsEditorRefreshTimer);
+            this.commentsEditorRefreshTimer = null;
+        }
         this.containerEl.closest('.workspace-leaf')?.classList.remove('sl-scene-inspector-leaf');
         try { await this.researchView?.onClose(); } catch { /* ignore */ }
         try { await this.helpView?.onClose(); } catch { /* ignore */ }
@@ -230,6 +267,7 @@ export class SceneInspectorView extends ItemView {
         this.inspectorComponent = null;
         this.synopsisPanel = null;
         this.notesPanel = null;
+        this.commentsPanel = null;
     }
 
     /**
@@ -265,11 +303,11 @@ export class SceneInspectorView extends ItemView {
         });
         const iconEl = btn.createSpan({ cls: 'sl-inspector-tab-icon' });
         setIcon(iconEl, icon);
-        attachTooltip(btn, `${label}  —  right-click to open in own pane`);
+        const def = TAB_DEFS.find(d => d.id === id);
+        attachTooltip(btn, def?.popOutType ? `${label}  —  right-click to open in own pane` : label);
         btn.addEventListener('click', () => this.setActiveTab(id));
 
         // Right-click → "Open in own pane" (uses Obsidian's native Menu).
-        const def = TAB_DEFS.find(d => d.id === id);
         if (def?.popOutType) {
             btn.addEventListener('contextmenu', (e) => {
                 e.preventDefault();
@@ -330,7 +368,7 @@ export class SceneInspectorView extends ItemView {
         if (id === 'notes') {
             void this.notesPanel?.refreshNotesFromDisk();
         }
-        if (id === 'details') {
+        if (id === 'details' || id === 'comments') {
             this.refreshCurrentScene();
         }
         this.refreshEmptyState();
@@ -353,20 +391,41 @@ export class SceneInspectorView extends ItemView {
 
     private showScene(filePath: string): void {
         const scene = this.sceneManager.getScene(filePath);
-        if (!scene) return;
+        if (!scene) {
+            const file = this.app.vault.getAbstractFileByPath(filePath);
+            const markdownView = this.getMarkdownView(filePath);
+            if (!(file instanceof TFile) || file.extension !== 'md' || !markdownView) return;
+            this.showMarkdownFileComments(file, markdownView.editor.getValue());
+            this.refreshEmptyState();
+            return;
+        }
         this.synopsisPanel?.show(scene);
         this.notesPanel?.show(scene);
+        this.showComments(scene);
         this.inspectorComponent?.show(scene);
         this.refreshEmptyState();
     }
 
+    selectComment(filePath: string, commentId: string): void {
+        this.showScene(filePath);
+        const document = this.commentsPanel?.getCurrentScene();
+        if (!document || document.filePath !== filePath) return;
+        this.setActiveTab('comments');
+        this.commentsPanel?.selectComment(commentId);
+    }
+
     private hasSceneShown(): boolean {
-        return !!(this.synopsisPanel?.getCurrentScene() || this.notesPanel?.getCurrentScene() || this.inspectorComponent?.getCurrentScene?.());
+        return !!(
+            this.synopsisPanel?.getCurrentScene()
+            || this.notesPanel?.getCurrentScene()
+            || this.inspectorComponent?.getCurrentScene?.()
+            || (this.activeTab === 'comments' && this.commentsPanel?.getCurrentScene())
+        );
     }
 
     private refreshEmptyState(): void {
         if (!this.emptyEl) return;
-        const sceneTabs: InspectorTab[] = ['synopsis', 'notes', 'details'];
+        const sceneTabs: InspectorTab[] = ['synopsis', 'notes', 'comments', 'details'];
         const showEmpty = sceneTabs.includes(this.activeTab) && !this.hasSceneShown();
         this.emptyEl.setCssStyles({ display: showEmpty ? 'block' : 'none' });
     }
@@ -379,7 +438,15 @@ export class SceneInspectorView extends ItemView {
             if (scene) {
                 this.synopsisPanel?.show(scene);
                 this.notesPanel?.show(scene);
+                this.showComments(scene);
                 this.inspectorComponent?.show(scene);
+                this.refreshEmptyState();
+                return;
+            }
+
+            const markdownView = this.getMarkdownView(activeFile.path);
+            if (markdownView) {
+                this.showMarkdownFileComments(activeFile, markdownView.editor.getValue());
                 this.refreshEmptyState();
                 return;
             }
@@ -394,6 +461,7 @@ export class SceneInspectorView extends ItemView {
                 if (scene) {
                     this.synopsisPanel?.show(scene);
                     this.notesPanel?.show(scene);
+                    this.showComments(scene);
                     this.inspectorComponent?.show(scene);
                     this.refreshEmptyState();
                     return;
@@ -404,6 +472,7 @@ export class SceneInspectorView extends ItemView {
         this.inspectorComponent?.hide();
         this.synopsisPanel?.hide();
         this.notesPanel?.hide();
+        this.commentsPanel?.hide();
         this.refreshEmptyState();
     }
 
@@ -411,6 +480,7 @@ export class SceneInspectorView extends ItemView {
         const current =
             this.synopsisPanel?.getCurrentScene() ||
             this.notesPanel?.getCurrentScene() ||
+            this.commentsPanel?.getCurrentScene() ||
             this.inspectorComponent?.getCurrentScene?.() ||
             null;
         if (!current) return;
@@ -418,8 +488,43 @@ export class SceneInspectorView extends ItemView {
         if (fresh) {
             this.synopsisPanel?.show(fresh);
             this.notesPanel?.show(fresh);
+            this.showComments(fresh);
             this.inspectorComponent?.show(fresh);
+            return;
         }
+
+        const file = this.app.vault.getAbstractFileByPath(current.filePath);
+        const markdownView = this.getMarkdownView(current.filePath);
+        if (file instanceof TFile && file.extension === 'md' && markdownView) {
+            this.showMarkdownFileComments(file, markdownView.editor.getValue());
+        }
+    }
+
+    private showComments(scene: CommentDocument, source?: string): void {
+        if (source === undefined) {
+            source = this.getMarkdownView(scene.filePath)?.editor.getValue();
+        }
+
+        if (source === undefined) {
+            this.commentsPanel?.show(scene);
+            return;
+        }
+
+        this.commentsPanel?.show({ ...scene, body: source.slice(findSceneBodyStart(source)) });
+    }
+
+    private getMarkdownView(filePath: string): MarkdownView | null {
+        const leaf = this.app.workspace.getLeavesOfType('markdown').find((candidate) =>
+            candidate.view instanceof MarkdownView && candidate.view.file?.path === filePath,
+        );
+        return leaf?.view instanceof MarkdownView ? leaf.view : null;
+    }
+
+    private showMarkdownFileComments(file: TFile, source: string): void {
+        this.inspectorComponent?.hide();
+        this.synopsisPanel?.hide();
+        this.notesPanel?.hide();
+        this.showComments({ filePath: file.path, title: file.basename, body: '' }, source);
     }
 }
 /* eslint-enable @typescript-eslint/no-floating-promises, @typescript-eslint/no-misused-promises -- end of file-wide suppression block opened at line 1 */

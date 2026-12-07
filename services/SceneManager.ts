@@ -47,6 +47,11 @@ interface SceneUpdateOptions {
     moveFile?: boolean;
 }
 
+export interface SceneFilenameSyncChange {
+    currentPath: string;
+    newPath: string;
+}
+
 /**
  * Manages CRUD operations, indexing, and project management for scenes.
  *
@@ -130,6 +135,43 @@ export class SceneManager implements ISceneStore {
     /** Get all discovered projects */
     getProjects(): StoryLineProject[] {
         return Array.from(this.projects.values());
+    }
+
+    /**
+     * Find the project that owns an entity file path.
+     *
+     * A series-level Codex folder can belong to several projects, so the
+     * active project wins when it is one of the matching projects.
+     */
+    getProjectForFile(filePath: string): StoryLineProject | null {
+        const normalizedPath = normalizePath(filePath);
+        const matches = this.getProjects()
+            .map(project => {
+                const folders = [
+                    project.characterFolder,
+                    project.locationFolder,
+                    project.codexFolder,
+                ];
+                if (project.seriesId || project.seriesUuid) {
+                    const baseFolder = deriveProjectFoldersFromFilePath(project.filePath).baseFolder;
+                    const parentFolder = baseFolder.substring(0, baseFolder.lastIndexOf('/'));
+                    folders.push(`${parentFolder}/Codex`);
+                }
+                const matchingFolder = folders
+                    .map(folder => normalizePath(folder))
+                    .filter(folder => this.isWithinFolder(normalizedPath, folder))
+                    .sort((a, b) => b.length - a.length)[0];
+                return matchingFolder ? { project, specificity: matchingFolder.length } : null;
+            })
+            .filter((match): match is { project: StoryLineProject; specificity: number } => match !== null)
+            .sort((a, b) => b.specificity - a.specificity || a.project.filePath.localeCompare(b.project.filePath));
+
+        const activePath = this._activeProject?.filePath;
+        if (activePath) {
+            const activeMatch = matches.find(match => match.project.filePath === activePath);
+            if (activeMatch) return activeMatch.project;
+        }
+        return matches[0]?.project ?? null;
     }
 
     /** Get the currently active project (may be null) */
@@ -252,6 +294,34 @@ export class SceneManager implements ISceneStore {
     /** Stable UUID used by Scribe and preferred for cross-book membership. */
     getCurrentBookId(): string | null {
         return this._activeProject?.bookId ?? null;
+    }
+
+    getProjectRelativeSceneId(filePath: string): string {
+        const projectBase = this._activeProject
+            ? deriveProjectFoldersFromFilePath(this._activeProject.filePath).baseFolder
+            : this.plugin.settings.storyLineRoot;
+        const normalizedBase = normalizePath(projectBase).replace(/\/+$/, '');
+        const normalizedPath = normalizePath(filePath);
+        return normalizedBase && normalizedPath.startsWith(`${normalizedBase}/`)
+            ? normalizedPath.substring(normalizedBase.length + 1)
+            : normalizedPath;
+    }
+
+    getSetupPayoffLabel(setupScene: Scene, payoffScene: Scene, rawReference?: string): string | undefined {
+        const labels = setupScene.setup_payoff_labels;
+        if (!labels) return undefined;
+        const payoffId = this.getProjectRelativeSceneId(payoffScene.filePath);
+        return labels[payoffId] || labels[payoffScene.title] || (rawReference ? labels[rawReference] : undefined);
+    }
+
+    async setSetupPayoffLabel(setupScene: Scene, payoffScene: Scene, rawLabel: string): Promise<void> {
+        const currentSetup = this.scenes.get(setupScene.filePath) ?? setupScene;
+        const labels = { ...(currentSetup.setup_payoff_labels ?? {}) };
+        const payoffId = this.getProjectRelativeSceneId(payoffScene.filePath);
+        const label = rawLabel.trim();
+        if (label) labels[payoffId] = label;
+        else delete labels[payoffId];
+        await this.updateScene(setupScene.filePath, { setup_payoff_labels: labels });
     }
 
     /**
@@ -486,6 +556,7 @@ export class SceneManager implements ISceneStore {
                 definedChapters: [],
                 actLabels: {},
                 chapterLabels: {},
+                chapterWordGoals: {},
                 actDescriptions: {},
                 chapterDescriptions: {},
                 filterPresets: [],
@@ -508,6 +579,7 @@ export class SceneManager implements ISceneStore {
      */
     async setActiveProject(project: StoryLineProject): Promise<void> {
         // Save per-project data for the previous project before switching
+        this.plugin.flushPendingWritingChanges();
         await this.plugin.saveProjectSystemData();
 
         this._activeProject = project;
@@ -523,6 +595,7 @@ export class SceneManager implements ISceneStore {
         await this.loadCorkboardPositions();
         await this.plugin.saveSettings();
         await this.initialize(true);
+        await this.plugin.arcManager.migrateLegacyEndings(this.getAllScenes());
         // Issue #271 follow-up: explicitly invalidate and re-scan LinkScanner cache
         // when the active project changes, so entities don't appear "unlinked" on reload.
         // This ensures the dashboard views (Codex, Characters, Locations) show the correct
@@ -775,6 +848,11 @@ export class SceneManager implements ISceneStore {
                 definedChapters: normalizeActChapterList(fm.chapters),
                 actLabels: (fm.actLabels && typeof fm.actLabels === 'object') ? Object.fromEntries(Object.entries(fm.actLabels).map(([k, v]) => [Number(k), String(v)])) : {},
                 chapterLabels: (fm.chapterLabels && typeof fm.chapterLabels === 'object') ? Object.fromEntries(Object.entries(fm.chapterLabels).map(([k, v]) => [Number(k), String(v)])) : {},
+                chapterWordGoals: fm.chapterWordGoals && typeof fm.chapterWordGoals === 'object'
+                    ? Object.fromEntries(Object.entries(fm.chapterWordGoals)
+                        .map(([key, value]) => [Number(key), typeof value === 'number' || typeof value === 'string' ? Number(value) : NaN] as const)
+                        .filter(([chapter, goal]) => Number.isSafeInteger(chapter) && chapter > 0 && Number.isSafeInteger(goal) && goal > 0))
+                    : {},
                 actDescriptions: (fm.actDescriptions && typeof fm.actDescriptions === 'object') ? Object.fromEntries(Object.entries(fm.actDescriptions).map(([k, v]) => [Number(k), String(v)])) : {},
                 chapterDescriptions: (fm.chapterDescriptions && typeof fm.chapterDescriptions === 'object') ? Object.fromEntries(Object.entries(fm.chapterDescriptions).map(([k, v]) => [Number(k), String(v)])) : {},
                 filterPresets: Array.isArray(fm.filterPresets) ? fm.filterPresets : [],
@@ -977,6 +1055,7 @@ export class SceneManager implements ISceneStore {
      * Create a new scene
      */
     async createScene(sceneData: Partial<Scene>, afterScene?: Scene): Promise<TFile> {
+        sceneData.id ||= crypto.randomUUID();
         // Route corkboard notes to the Notes/ folder
         const isNote = sceneData.corkboardNote === true;
         const baseFolder = isNote ? this.getNotesFolder() : this.getSceneFolder();
@@ -1037,7 +1116,7 @@ export class SceneManager implements ISceneStore {
         // Issue #77 \u2014 seed universalFields with template defaults for any
         // scene-category fields that have a defaultValue and aren't already set.
         if (!isNote) {
-            sceneData.universalFields = this.seedSceneUniversalDefaults(sceneData.universalFields) as Record<string, string | string[]> | undefined;
+            sceneData.universalFields = this.seedSceneUniversalDefaults(sceneData.universalFields) as Record<string, string | string[] | boolean | number> | undefined;
         }
 
         // Issue #238 feedback \u2014 apply the default PoV character when the
@@ -1121,14 +1200,8 @@ export class SceneManager implements ISceneStore {
             currentPath = await this.relocateSceneForAct(filePath, updates.act);
         }
 
-        if (updates.title !== undefined) {
-            currentPath = await this.syncSceneFileName(currentPath);
-        }
-
-        // A title/sequence/act change can rename the scene file. Corkboard
-        // positions are keyed by file path, so migrate the layout before
-        // callers refresh the board and see the new path as an unpositioned
-        // scene.
+        // Corkboard positions are keyed by file path, so migrate the layout
+        // when an explicitly requested act move changes the physical path.
         if (currentPath !== filePath) {
             await this.plugin.flushCorkboardPositions();
             await this.migrateCorkboardPosition(filePath, currentPath);
@@ -1196,6 +1269,7 @@ export class SceneManager implements ISceneStore {
 
         // Rename/move via fileManager so vault links update
         await this.app.fileManager.renameFile(file, newPath);
+        await this.migrateSetupPayoffLabelKeys(filePath, newPath);
 
         // Re-index at new path
         const movedFile = this.app.vault.getAbstractFileByPath(newPath);
@@ -1231,69 +1305,100 @@ export class SceneManager implements ISceneStore {
         return `${safeTitle}.md`;
     }
 
-    private getUniquePathInFolder(folder: string, fileName: string, currentPath: string): string {
-        const dot = fileName.lastIndexOf('.');
-        const base = dot >= 0 ? fileName.slice(0, dot) : fileName;
-        const ext = dot >= 0 ? fileName.slice(dot) : '';
-        const current = normalizePath(currentPath);
-        let candidate = normalizePath(`${folder}/${fileName}`);
-        let dedupe = 1;
-        while (this.app.vault.getAbstractFileByPath(candidate) && normalizePath(candidate) !== current) {
-            candidate = normalizePath(`${folder}/${base} (${dedupe})${ext}`);
-            dedupe++;
-        }
-        return candidate;
-    }
-
-    private async syncSceneFileName(filePath: string): Promise<string> {
-        const file = this.app.vault.getAbstractFileByPath(filePath);
-        if (!file || !(file instanceof TFile)) return filePath;
-        const scene = this.scenes.get(filePath) ?? await MetadataParser.parseFile(this.app, file);
-        if (!scene || scene.corkboardNote) return filePath;
+    /** Preview an explicit filename synchronization without changing files. */
+    getSceneFilenameSyncPreview(): SceneFilenameSyncChange[] {
         const sceneFolder = normalizePath(this.getSceneFolder());
-        if (!normalizePath(file.path).startsWith(`${sceneFolder}/`)) return filePath;
+        const scenes = [...this.scenes.entries()]
+            .filter(([filePath, scene]) => {
+                const normalized = normalizePath(filePath);
+                return !scene.corkboardNote
+                    && normalized.startsWith(`${sceneFolder}/`)
+                    && this.app.vault.getAbstractFileByPath(filePath) instanceof TFile;
+            })
+            .sort(([a], [b]) => a.localeCompare(b));
 
-        const folder = file.parent?.path ? normalizePath(file.parent.path) : sceneFolder;
-        const newName = this.getSceneFileNameForMetadata(scene, file);
-        const newPath = this.getUniquePathInFolder(folder, newName, file.path);
-        if (normalizePath(file.path) === normalizePath(newPath)) return file.path;
+        const currentPaths = new Set(scenes.map(([filePath]) => normalizePath(filePath)));
+        const preferred = scenes.map(([filePath, scene]) => {
+            const file = this.app.vault.getAbstractFileByPath(filePath);
+            if (!(file instanceof TFile)) return { filePath, scene, preferredPath: normalizePath(filePath) };
+            const folder = file.parent?.path ? normalizePath(file.parent.path) : sceneFolder;
+            return {
+                filePath,
+                scene,
+                preferredPath: normalizePath(`${folder}/${this.getSceneFileNameForMetadata(scene, file)}`),
+            };
+        });
+        const movingPaths = new Set(
+            preferred
+                .filter(item => normalizePath(item.filePath) !== item.preferredPath)
+                .map(item => normalizePath(item.filePath)),
+        );
+        const occupied = new Set<string>();
+        const changes: SceneFilenameSyncChange[] = [];
 
-        this.scenes.delete(file.path);
-        await this.app.fileManager.renameFile(file, newPath);
-        const movedFile = this.app.vault.getAbstractFileByPath(newPath);
-        if (movedFile instanceof TFile) {
-            const updated = await MetadataParser.parseFile(this.app, movedFile);
-            if (updated) this.scenes.set(newPath, updated);
+        for (const item of preferred) {
+            const currentPath = normalizePath(item.filePath);
+            const file = this.app.vault.getAbstractFileByPath(item.filePath);
+            if (!(file instanceof TFile)) continue;
+            const dot = item.preferredPath.lastIndexOf('.');
+            const preferredName = item.preferredPath.slice(item.preferredPath.lastIndexOf('/') + 1);
+            const base = dot >= 0 ? preferredName.slice(0, preferredName.lastIndexOf('.')) : preferredName;
+            const ext = dot >= 0 ? item.preferredPath.slice(dot) : '';
+            const folder = file.parent?.path ? normalizePath(file.parent.path) : sceneFolder;
+            let candidate = item.preferredPath;
+            let dedupe = 1;
+            while (
+                occupied.has(candidate)
+                || (candidate !== currentPath
+                    && this.app.vault.getAbstractFileByPath(candidate)
+                    && (!currentPaths.has(candidate) || !movingPaths.has(candidate)))
+            ) {
+                candidate = normalizePath(`${folder}/${base} (${dedupe})${ext}`);
+                dedupe++;
+            }
+            occupied.add(candidate);
+            if (currentPath !== candidate) changes.push({ currentPath: item.filePath, newPath: candidate });
         }
-        this.bumpVersion(newPath);
-
-        // Issue #175 — keep the linked scene notes file name in sync with the
-        // scene title so renaming a scene also renames its "Title - Notes.md".
-        await this.renameSceneNotesFile(newPath);
-
-        return newPath;
+        return changes;
     }
 
-    /**
-     * Rename a scene's external notes file to match the scene's current title.
-     * No-op when there is no notes file, the notes file lives outside the
-     * project's notes folder, or the name already matches. Issue #175.
-     */
-    private async renameSceneNotesFile(scenePath: string): Promise<void> {
-        const scene = this.scenes.get(scenePath);
-        if (!scene || !scene.notesFile) return;
-        const notesFile = this.resolveSceneNotesFile(scene);
-        if (!notesFile) return;
+    /** Apply an explicit filename synchronization using temporary paths for swaps. */
+    async synchronizeSceneFileNames(): Promise<number> {
+        const changes = this.getSceneFilenameSyncPreview();
+        if (changes.length === 0) return 0;
 
-        const notesFolder = normalizePath(this.getSceneNotesFolder());
-        if (!normalizePath(notesFile.path).startsWith(`${notesFolder}/`)) return;
+        const staged: Array<SceneFilenameSyncChange & { temporaryPath: string }> = [];
+        const token = `__storyline_filename_sync_${Date.now()}__`;
+        for (let i = 0; i < changes.length; i++) {
+            const change = changes[i];
+            const slash = change.currentPath.lastIndexOf('/');
+            const folder = slash >= 0 ? change.currentPath.slice(0, slash) : '';
+            let temporaryPath = normalizePath(`${folder}/${token}${i}.md`);
+            let suffix = 1;
+            while (this.app.vault.getAbstractFileByPath(temporaryPath)) {
+                temporaryPath = normalizePath(`${folder}/${token}${i}-${suffix}.md`);
+                suffix++;
+            }
+            const file = this.app.vault.getAbstractFileByPath(change.currentPath);
+            if (!(file instanceof TFile)) continue;
+            await this.app.fileManager.renameFile(file, temporaryPath);
+            staged.push({ ...change, temporaryPath });
+        }
 
-        const targetPath = this.getUniqueSceneNotesPath(scene, notesFile.path);
-        if (normalizePath(targetPath) === normalizePath(notesFile.path)) return;
-
-        await this.app.fileManager.renameFile(notesFile, targetPath);
-        await this.updateScene(scenePath, { notesFile: targetPath });
-        scene.notesFile = targetPath;
+        for (const change of staged) {
+            const file = this.app.vault.getAbstractFileByPath(change.temporaryPath);
+            if (!(file instanceof TFile)) continue;
+            await this.app.fileManager.renameFile(file, change.newPath);
+            const updated = this.app.vault.getAbstractFileByPath(change.newPath);
+            if (updated instanceof TFile) {
+                const scene = await MetadataParser.parseFile(this.app, updated);
+                if (scene) this.scenes.set(change.newPath, scene);
+            }
+            this.scenes.delete(change.currentPath);
+            await this.migrateCorkboardPosition(change.currentPath, change.newPath);
+        }
+        this.bumpVersion();
+        return staged.length;
     }
 
     /**
@@ -1363,7 +1468,7 @@ export class SceneManager implements ISceneStore {
         }
         const file = this.app.vault.getAbstractFileByPath(filePath);
         if (!file || !(file instanceof TFile) || file.extension !== 'md') {
-            new Notice('Selected file is not a markdown note.');
+            new Notice('Selected file is not a Markdown note.');
             return null;
         }
 
@@ -1528,7 +1633,9 @@ export class SceneManager implements ISceneStore {
         if (!scene) return null;
 
          
-        const { filePath: _fp, body: _body, ...rest } = scene;
+        const rest: Partial<Scene> = { ...scene };
+        delete rest.filePath;
+        delete rest.body;
         const newScene: Partial<Scene> = {
             ...rest,
             title: `${scene.title} (copy)`,
@@ -1638,6 +1745,8 @@ export class SceneManager implements ISceneStore {
      */
     async handleFileRename(file: TFile, oldPath: string): Promise<void> {
         this.scenes.delete(oldPath);
+        const isFilenameSyncRename = this.isFilenameSyncTemporaryPath(file.path)
+            || this.isFilenameSyncTemporaryPath(oldPath);
         const isSnapshot = file.path.split('/').some(segment => segment === '_snapshots' || segment === '.snapshots');
         if (isSnapshot) {
             this.scenes.delete(file.path);
@@ -1649,6 +1758,12 @@ export class SceneManager implements ISceneStore {
         const wasInSceneFolder = this.isWithinFolder(oldPath, this.getSceneFolder());
         const wasInNotesFolder = this.isWithinFolder(oldPath, this.getNotesFolder());
         const isProjectContent = inSceneFolder || inNotesFolder || wasInSceneFolder || wasInNotesFolder;
+        if (file.extension === 'md' && inSceneFolder && wasInSceneFolder && oldPath !== file.path) {
+            await this.migrateSetupPayoffLabelKeys(oldPath, file.path);
+        }
+        if (file.extension === 'md' && inSceneFolder && wasInSceneFolder && oldPath !== file.path) {
+            await this.plugin.arcManager.renameScenePath(oldPath, file.path);
+        }
         if (isProjectContent) {
             await this.plugin.flushCorkboardPositions();
             await this.migrateCorkboardPosition(oldPath, file.path);
@@ -1660,16 +1775,37 @@ export class SceneManager implements ISceneStore {
                 this.scenes.set(file.path, scene);
                 if (!scene.corkboardNote && inSceneFolder) {
                     await this.plugin.snapshotManager?.renameSceneSnapshots(oldPath, file.path);
-                    const titleFromFile = this.getTitleFromSceneFileName(file);
-                    if (titleFromFile && titleFromFile !== scene.title) {
-                        const oldTitle = scene.title;
-                        await this.updateScene(file.path, { title: titleFromFile });
-                        if (oldTitle) await this.updateSceneTitleReferences(oldTitle, titleFromFile);
+                    if (!isFilenameSyncRename) {
+                        const titleFromFile = this.getTitleFromSceneFileName(file);
+                        if (titleFromFile && titleFromFile !== scene.title) {
+                            const oldTitle = scene.title;
+                            await this.updateScene(file.path, { title: titleFromFile });
+                            if (oldTitle) await this.updateSceneTitleReferences(oldTitle, titleFromFile);
+                        }
                     }
                 }
             }
         }
         this.bumpVersion(file.path);
+    }
+
+    private async migrateSetupPayoffLabelKeys(oldPath: string, newPath: string): Promise<void> {
+        const oldId = this.getProjectRelativeSceneId(oldPath);
+        const newId = this.getProjectRelativeSceneId(newPath);
+        if (oldId === newId) return;
+
+        for (const scene of this.getAllScenes()) {
+            const labels = scene.setup_payoff_labels;
+            if (!labels || !Object.prototype.hasOwnProperty.call(labels, oldId)) continue;
+            const updatedLabels = { ...labels, [newId]: labels[oldId] };
+            delete updatedLabels[oldId];
+            await this.updateScene(scene.filePath, { setup_payoff_labels: updatedLabels });
+        }
+    }
+
+    private isFilenameSyncTemporaryPath(filePath: string): boolean {
+        const basename = filePath.split('/').pop() ?? '';
+        return basename.startsWith('__storyline_filename_sync_');
     }
 
     private getTitleFromSceneFileName(file: TFile): string | undefined {
@@ -1899,6 +2035,12 @@ export class SceneManager implements ISceneStore {
                 delete this._activeProject.chapterDescriptions[ch];
             }
 
+            const wordGoal = this._activeProject.chapterWordGoals?.[ch];
+            if (wordGoal !== undefined) {
+                this._activeProject.chapterWordGoals[newCh] = wordGoal;
+                delete this._activeProject.chapterWordGoals[ch];
+            }
+
             // Move scenes
             for (const scene of this.scenes.values()) {
                 if (Number(scene.chapter) === ch) {
@@ -1917,6 +2059,9 @@ export class SceneManager implements ISceneStore {
         }
         if (this._activeProject.chapterDescriptions?.[chapterNumber] !== undefined) {
             delete this._activeProject.chapterDescriptions[chapterNumber];
+        }
+        if (this._activeProject.chapterWordGoals?.[chapterNumber] !== undefined) {
+            delete this._activeProject.chapterWordGoals[chapterNumber];
         }
         await this.saveProjectFrontmatter(this._activeProject);
     }
@@ -1944,7 +2089,7 @@ export class SceneManager implements ISceneStore {
         }
 
         // Shift every chapter >= beforeChapter up by one: both the defined
-        // list, the labels, the descriptions, and every scene's `chapter`
+        // list, the labels, descriptions, goals, and every scene's `chapter`
         // field. Process in descending order so we never overwrite a value
         // we still need to read.
         const sorted = [...existing].sort((a, b) => b - a);
@@ -1964,6 +2109,12 @@ export class SceneManager implements ISceneStore {
             if (desc) {
                 this._activeProject.chapterDescriptions[newCh] = desc;
                 delete this._activeProject.chapterDescriptions[ch];
+            }
+
+            const wordGoal = this._activeProject.chapterWordGoals?.[ch];
+            if (wordGoal !== undefined) {
+                this._activeProject.chapterWordGoals[newCh] = wordGoal;
+                delete this._activeProject.chapterWordGoals[ch];
             }
 
             // Move scenes
@@ -2030,6 +2181,23 @@ export class SceneManager implements ISceneStore {
             this._activeProject.chapterLabels[chapterNumber] = label.trim();
         } else {
             delete this._activeProject.chapterLabels[chapterNumber];
+        }
+        await this.saveProjectFrontmatter(this._activeProject);
+    }
+
+    /** Get all chapter word goals */
+    getChapterWordGoals(): Record<number, number> {
+        return this._activeProject?.chapterWordGoals ?? {};
+    }
+
+    /** Set or clear a chapter's word goal */
+    async setChapterWordGoal(chapterNumber: number, wordGoal?: number): Promise<void> {
+        if (!this._activeProject || !Number.isSafeInteger(chapterNumber) || chapterNumber < 1) return;
+        if (wordGoal !== undefined && (!Number.isSafeInteger(wordGoal) || wordGoal < 1)) return;
+        if (wordGoal === undefined) {
+            delete this._activeProject.chapterWordGoals[chapterNumber];
+        } else {
+            this._activeProject.chapterWordGoals[chapterNumber] = wordGoal;
         }
         await this.saveProjectFrontmatter(this._activeProject);
     }
@@ -2586,6 +2754,12 @@ export class SceneManager implements ISceneStore {
             delete existingFm.chapterLabels;
         }
 
+        if (Object.keys(project.chapterWordGoals).length > 0) {
+            existingFm.chapterWordGoals = project.chapterWordGoals;
+        } else {
+            delete existingFm.chapterWordGoals;
+        }
+
         // Act descriptions
         if (Object.keys(project.actDescriptions).length > 0) {
             existingFm.actDescriptions = project.actDescriptions;
@@ -2730,6 +2904,9 @@ export class SceneManager implements ISceneStore {
             const dv = t.defaultValue!;
             if (t.type === 'multi-select') {
                 out[t.id] = dv.split(',').map(s => s.trim()).filter(Boolean);
+            } else if (t.type === 'number') {
+                const numberValue = Number(dv);
+                if (Number.isFinite(numberValue)) out[t.id] = numberValue;
             } else {
                 out[t.id] = dv;
             }
@@ -2783,7 +2960,12 @@ export class SceneManager implements ISceneStore {
 
         // Scene B: create new file inheriting metadata
          
-        const { filePath: _fp, body: _body, wordcount: _wc, created: _cr, modified: _mod, ...inherited } = scene;
+        const inherited: Partial<Scene> = { ...scene };
+        delete inherited.filePath;
+        delete inherited.body;
+        delete inherited.wordcount;
+        delete inherited.created;
+        delete inherited.modified;
         const sceneB: Partial<Scene> = {
             ...inherited,
             title: titleB || `${scene.title} (part 2)`,

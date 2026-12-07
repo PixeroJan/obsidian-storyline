@@ -1,12 +1,13 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-floating-promises, @typescript-eslint/no-misused-promises, @typescript-eslint/no-unnecessary-type-assertion, no-useless-escape -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
-import { addIcon, App, ButtonComponent, DropdownComponent, FuzzySuggestModal, ItemView, Modal, Notice, Platform, Plugin, Setting, TFile, TextComponent, ToggleComponent, WorkspaceLeaf, normalizePath, parseYaml, setIcon } from 'obsidian';
-import { SceneCardsSettings, SceneCardsSettingTab, DEFAULT_SETTINGS } from './settings';
+import { addIcon, App, ButtonComponent, DropdownComponent, FuzzySuggestModal, ItemView, MarkdownView, Modal, Notice, Platform, Plugin, Setting, TFile, TextComponent, ToggleComponent, WorkspaceLeaf, normalizePath, parseYaml, setIcon } from 'obsidian';
+import { SceneCardsSettings, SceneCardsSettingTab, DEFAULT_SETTINGS, migrateSectionStateKeys } from './settings';
 import { asRecord, isRecord } from './utils/narrow';
 import type { FilterPreset } from './models/Scene';
 import { SceneManager } from './services/SceneManager';
-import { registerCustomStatuses } from './models/Scene';
-import { setWriteSceneFieldsAsWikilinks, setWordcountExclusions, setWordcountLocale } from './services/MetadataParser';
-import { normalizeStoryLineLocale } from './utils/locale';
+import { ArcManager } from './services/ArcManager';
+import { BUILTIN_STATUS_DEFAULT_COLORS, registerBuiltinStatusColors, registerCustomStatuses } from './models/Scene';
+import { MetadataParser, setWriteSceneFieldsAsWikilinks, setWordcountLocale } from './services/MetadataParser';
+import { normalizeStoryLineLocale, tokenizeWords } from './utils/locale';
 import { setActiveTemplatesProvider, setTopLevelMirrorEnabled, mirrorUniversalFieldsToTopLevel, hydrateUniversalFieldsFromTopLevel, isReservedTopLevelKey, type FieldTemplateChange } from './services/FieldTemplateService';
 import {
     BOARD_VIEW_TYPE,
@@ -50,7 +51,11 @@ import { CharacterManager } from './services/CharacterManager';
 import { CodexManager } from './services/CodexManager';
 import { makeCustomCodexCategory } from './models/Codex';
 import { QuickAddModal } from './components/QuickAddModal';
+import { SceneFilenameSyncModal } from './components/SceneFilenameSyncModal';
 import { ExportModal } from './components/ExportModal';
+import { CodexExportModal } from './components/CodexExportModal';
+import { CommentComposerModal, createScribeCommentMarkup, findCommentSourceOffset } from './components/CommentsPanel';
+import { createCommentEditorExtension } from './services/CommentEditorExtension';
 import { WritingTracker } from './services/WritingTracker';
 import { SnapshotManager } from './services/SnapshotManager';
 import { ViewSnapshotService } from './services/ViewSnapshotService';
@@ -63,6 +68,16 @@ import { buildFormattingToolbar } from './components/FormattingToolbar';
 import { setupMobileKeyboardHandling } from './components/MobileAdapter';
 import { EditorView } from '@codemirror/view';
 import { getQuotePair } from './utils/locale';
+import { createFocusTextExtension } from './services/FocusTextExtension';
+import { createManualIndentExtension, insertInlineSpacer, refreshManualIndentViews, renderManualIndentPreview, setParagraphIndent } from './services/ManualIndentExtension';
+import { normalizeIndentWidth } from './utils/manualIndent';
+
+function getEventTargetElement(event: Event): Element | null {
+    const target = event.target as Node | null;
+    if (!target) return null;
+    const element = target as Element;
+    return typeof element.closest === 'function' ? element : target.parentElement;
+}
 
 /**
  * StoryLine Plugin for Obsidian
@@ -73,6 +88,7 @@ export default class SceneCardsPlugin extends Plugin {
     settings: SceneCardsSettings = DEFAULT_SETTINGS;
     private automaticQuoteReplacement = true;
     sceneManager!: SceneManager;
+    arcManager!: ArcManager;
     /** Set to true once System/ migration is confirmed — guards saveSettings stripping */
     private _systemMigrationDone = false;
     /** Snapshot of colour settings from data.json (global defaults) */
@@ -98,6 +114,7 @@ export default class SceneCardsPlugin extends Plugin {
     private writingStatsSaveTimer: number | null = null;
     /** Issue #238 — periodic autosave interval id (5 min) */
     private writingStatsIntervalId: number | null = null;
+    private pendingWritingChanges = new Map<string, { before: string; after: string; timer: number }>();
     /** Invalidates overlapping view refresh pipelines during project switches. */
     private openViewsRefreshGeneration = 0;
     /** Single-flight refresh queue; prevents overlapping disk/index pipelines. */
@@ -120,7 +137,32 @@ export default class SceneCardsPlugin extends Plugin {
         await this.loadSettings();
         this.automaticQuoteReplacement = this.settings.automaticQuoteReplacement !== false;
         registerCustomStatuses(this.settings.customStatuses || []);
+        registerBuiltinStatusColors(this.settings.statusColors || {});
         this.applyImageSizingVariables();
+        this.applyStatusColorVariables();
+        this.applyManualIndentVariables();
+        this.registerEditorExtension(createCommentEditorExtension((editorView, commentId) => {
+            let filePath = editorView.dom.closest<HTMLElement>('[data-scene-path]')?.dataset.scenePath || '';
+            if (!filePath) {
+                for (const leaf of this.app.workspace.getLeavesOfType('markdown')) {
+                    const markdownView = leaf.view;
+                    if (markdownView instanceof MarkdownView
+                        && markdownView.file
+                        && markdownView.containerEl.contains(editorView.dom)) {
+                        filePath = markdownView.file.path;
+                        break;
+                    }
+                }
+            }
+            const activeFile = this.app.workspace.getActiveFile();
+            if (!filePath && activeFile?.extension === 'md') filePath = activeFile.path;
+            if (filePath) void this.focusCommentInSidebar(filePath, commentId);
+        }));
+        this.registerEditorExtension(createManualIndentExtension(() => ({
+            paragraph: this.getManualIndentWidths().paragraph,
+            inline: this.getManualIndentWidths().inline,
+        })));
+        this.registerMarkdownPostProcessor(element => renderManualIndentPreview(element, this.getManualIndentWidths()));
 
         // Convert only newly typed ASCII double quotes in Obsidian's editor.
         // Paste and existing text use their original characters.
@@ -141,6 +183,22 @@ export default class SceneCardsPlugin extends Plugin {
                 return true;
             },
         }));
+        this.registerEditorExtension(EditorView.updateListener.of(update => {
+            if (!update.docChanged || !update.view.hasFocus) return;
+            const activeFile = this.app.workspace.getActiveFile();
+            const embeddedPath = update.view.dom.closest<HTMLElement>('.sl-manuscript-editor-wrap')?.dataset.scenePath;
+            const scenePath = embeddedPath || activeFile?.path;
+            if (!scenePath || !this.sceneManager?.getScene(scenePath)) return;
+            const userChange = update.transactions.some(transaction =>
+                transaction.isUserEvent('input')
+                || transaction.isUserEvent('delete')
+                || transaction.isUserEvent('undo')
+                || transaction.isUserEvent('redo'));
+            if (!userChange) return;
+
+            this.queueWritingChange(scenePath, update.startState.doc.toString(), update.state.doc.toString());
+        }));
+        this.registerEditorExtension(createFocusTextExtension());
         // Issue #189 — disable native spell-check in all StoryLine UI inputs,
         // textareas and contenteditables. Obsidian's "Disable spell check" only
         // applies to its own editor; plugin-rendered form fields inherit the
@@ -156,6 +214,7 @@ export default class SceneCardsPlugin extends Plugin {
         this.register(setupMobileKeyboardHandling());
 
         this.sceneManager = new SceneManager(this.app, this);
+        this.arcManager = new ArcManager(this.app, () => this.getProjectSystemFolder());
         this.locationManager = new LocationManager(this.app);
         this.characterManager = new CharacterManager(this.app);
         this.codexManager = new CodexManager(this.app);
@@ -166,7 +225,7 @@ export default class SceneCardsPlugin extends Plugin {
                 ?? 'en',
         );
         this.viewSnapshotService = new ViewSnapshotService(this);
-        this.linkScanner = new LinkScanner(this.characterManager, this.locationManager);
+        this.linkScanner = new LinkScanner(this.app, this.characterManager, this.locationManager);
         this.linkScanner.setCodexManager(this.codexManager);
         this.linkScanner.setSceneProvider(() => this.sceneManager.getAllScenes());
         this.cascadeRename = new CascadeRenameService(this.app, this.sceneManager, this.characterManager, this.locationManager);
@@ -289,6 +348,7 @@ export default class SceneCardsPlugin extends Plugin {
                 await this.migrateProjectDataFromSettings();
                 // Load per-project data from System/ files (tagColors, aliases, etc.)
                 await this.loadProjectSystemData();
+                await this.arcManager.migrateLegacyEndings(this.sceneManager.getAllScenes());
                 // Load universal field templates from System/field-templates.json
                 await this.fieldTemplates.load();
                 // Load corkboard layout from System/board.json
@@ -404,12 +464,33 @@ export default class SceneCardsPlugin extends Plugin {
 
         this.addCommand({
             id: 'open-codex-view',
-            name: 'Open codex',            callback: () => this.activateView(CODEX_VIEW_TYPE),
+            name: 'Open Codex',            callback: () => this.activateView(CODEX_VIEW_TYPE),
         });
 
         this.addCommand({
             id: 'create-new-scene',
             name: 'Create new scene',            callback: () => this.openQuickAdd(),
+        });
+
+        this.addCommand({
+            id: 'synchronize-scene-filenames',
+            name: 'Synchronize scene filenames from metadata',
+            checkCallback: (checking: boolean) => {
+                if (!this.sceneManager.activeProject) return false;
+                if (!checking) {
+                    const changes = this.sceneManager.getSceneFilenameSyncPreview();
+                    if (changes.length === 0) {
+                        new Notice('Scene filenames are already synchronized.');
+                        return true;
+                    }
+                    new SceneFilenameSyncModal(this.app, changes, async () => {
+                        const count = await this.sceneManager.synchronizeSceneFileNames();
+                        this.refreshOpenViews();
+                        new Notice(`Synchronized ${count} scene filename${count === 1 ? '' : 's'}.`);
+                    }).open();
+                }
+                return true;
+            },
         });
 
         this.addCommand({
@@ -509,6 +590,37 @@ export default class SceneCardsPlugin extends Plugin {
             id: 'export-project',
             name: 'Export project',            callback: () => {
                 new ExportModal(this).open();
+            },
+        });
+
+        this.addCommand({
+            id: 'export-codex',
+            name: 'Export Codex',
+            callback: () => new CodexExportModal(this).open(),
+        });
+
+        this.addCommand({
+            id: 'indent-first-line',
+            name: 'Indent first line',
+            editorCallback: (_editor, markdownView) => {
+                const cm = (markdownView as unknown as { editor?: { cm?: EditorView } }).editor?.cm;
+                if (cm) setParagraphIndent(cm, 'indent');
+            },
+        });
+        this.addCommand({
+            id: 'no-first-line-indent',
+            name: 'No first-line indent',
+            editorCallback: (_editor, markdownView) => {
+                const cm = (markdownView as unknown as { editor?: { cm?: EditorView } }).editor?.cm;
+                if (cm) setParagraphIndent(cm, 'no-indent');
+            },
+        });
+        this.addCommand({
+            id: 'insert-inline-spacer',
+            name: 'Insert inline spacer',
+            editorCallback: (_editor, markdownView) => {
+                const cm = (markdownView as unknown as { editor?: { cm?: EditorView } }).editor?.cm;
+                if (cm) insertInlineSpacer(cm);
             },
         });
 
@@ -643,7 +755,7 @@ export default class SceneCardsPlugin extends Plugin {
                 if (!scrivPath.toLowerCase().endsWith('.scriv')) {
                     new Notice('Please select a .scriv folder.'); return;
                 }
-                let destination: string | undefined;
+                let destination: string | null;
                 try {
                     destination = await pickScrivenerDestination(this.app);
                 } catch (err: unknown) {
@@ -751,6 +863,13 @@ export default class SceneCardsPlugin extends Plugin {
             })
         );
 
+        this.registerEvent(this.app.workspace.on('editor-save', (_editor, markdownView) => {
+            const file = markdownView.file;
+            if (file && this.isRelevantStoryLineFile(file.path)) {
+                void MetadataParser.syncDerivedFrontmatter(this.app, file);
+            }
+        }));
+
         this.registerEvent(
             this.app.vault.on('delete', (file) => {
                 if (file instanceof TFile && this.isRelevantStoryLineFile(file.path)) {
@@ -811,6 +930,79 @@ export default class SceneCardsPlugin extends Plugin {
                 });
             })
         );
+
+        this.registerEvent(
+            this.app.workspace.on('editor-menu', (menu, editor, info) => {
+                const file = info.file;
+                if (!file || !this.sceneManager.getScene(file.path)) return;
+
+                const selectedText = editor.getSelection();
+                const selectionStart = editor.getCursor('from');
+                const selectionEnd = editor.getCursor('to');
+                const cursor = editor.getCursor();
+                menu.addItem((item) => {
+                    item.setTitle('Insert comment')
+                        .setIcon('message-square')
+                        .setSection('insert')
+                        .onClick(() => {
+                            new CommentComposerModal(this.app, ({ comment, author }) => {
+                                const markup = createScribeCommentMarkup(comment, author, selectedText);
+                                if (selectedText) {
+                                    editor.replaceRange(markup, selectionStart, selectionEnd);
+                                } else {
+                                    editor.replaceRange(markup, cursor);
+                                }
+                            }).open();
+                        });
+                });
+            })
+        );
+
+        // Opt-in: plain left-click on a StoryLine entity in the file explorer
+        // opens its StoryLine view. Modified clicks keep Obsidian's behaviour.
+        this.registerDomEvent(activeDocument, 'click', (evt: MouseEvent) => {
+            if (!this.settings.openEntitiesInStoryLineView) return;
+            if (evt.button !== 0 || evt.ctrlKey || evt.metaKey || evt.shiftKey || evt.altKey) return;
+            const target = evt.target as HTMLElement | null;
+            const titleEl = target?.closest?.('.nav-file-title');
+            const path = titleEl?.getAttribute('data-path');
+            if (!titleEl || !path || !titleEl.closest('.workspace-leaf-content[data-type="file-explorer"]')) return;
+            const file = this.app.vault.getAbstractFileByPath(path);
+            if (!(file instanceof TFile) || file.extension !== 'md') return;
+            if (!this.sceneManager.getProjectForFile(file.path) && !this.resolveEntityType(file.path)) return;
+            evt.preventDefault();
+            evt.stopPropagation();
+            void this.showEntityDetails(file.path);
+        }, true);
+
+        this.registerDomEvent(activeDocument, 'click', (event: MouseEvent) => {
+            const target = getEventTargetElement(event);
+            const marker = target?.closest('.sl-comment-highlight[data-comment-id], .sl-comment-marker[data-comment-id]') as HTMLElement | null;
+            if (!marker || marker.closest('.sl-comment-item, .cm-editor')) return;
+
+            let file: TFile | null = null;
+            const scenePath = marker.closest<HTMLElement>('[data-scene-path]')?.dataset.scenePath;
+            if (scenePath) {
+                const sceneFile = this.app.vault.getAbstractFileByPath(scenePath);
+                if (sceneFile instanceof TFile) file = sceneFile;
+            }
+            if (!file) {
+                for (const leaf of this.app.workspace.getLeavesOfType('markdown')) {
+                    const view = leaf.view;
+                    if (view instanceof MarkdownView && view.file && view.containerEl.contains(marker)) {
+                        file = view.file;
+                        break;
+                    }
+                }
+            }
+            const activeFile = this.app.workspace.getActiveFile();
+            if (!file && activeFile?.extension === 'md') file = activeFile;
+
+            const commentId = marker.dataset.commentId;
+            if (file && commentId) {
+                void this.focusCommentInSidebar(file.path, commentId);
+            }
+        }, true);
 
         // Issue #195 — add "Find & replace in manuscript" to the editor
         // right-click menu when the active view is the Manuscript view, so
@@ -1058,6 +1250,7 @@ export default class SceneCardsPlugin extends Plugin {
             window.clearTimeout(this.writingStatsSaveTimer);
             this.writingStatsSaveTimer = null;
         }
+        this.flushPendingWritingChanges();
         // Flush writing session into daily history and persist to System/stats.json
         try {
             const stats = this.sceneManager.queryService.getStatistics();
@@ -1201,14 +1394,37 @@ export default class SceneCardsPlugin extends Plugin {
     }
 
     async loadSettings(): Promise<void> {
-        this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+        const storedSettings = await this.loadData();
+        let wordcountPreferencesRemoved = false;
+        if (isRecord(storedSettings)) {
+            for (const key of ['excludeCommentsFromWordcount', 'excludeChecklistFromWordcount', 'excludeCalloutsFromWordcount']) {
+                if (key in storedSettings) {
+                    delete storedSettings[key];
+                    wordcountPreferencesRemoved = true;
+                }
+            }
+        }
+        this.settings = Object.assign({}, DEFAULT_SETTINGS, storedSettings);
+        let indentSettingsMigrated = false;
+        if (isRecord(storedSettings)) {
+            if (typeof storedSettings.tabIndent !== 'string' && typeof storedSettings.manualFirstLineIndentWidth === 'string') {
+                this.settings.tabIndent = storedSettings.manualFirstLineIndentWidth;
+                indentSettingsMigrated = true;
+            }
+            if (typeof storedSettings.inlineWidthMatchesTabIndent !== 'boolean') {
+                this.settings.inlineWidthMatchesTabIndent = true;
+                indentSettingsMigrated = true;
+            }
+            if ('manualFirstLineIndentWidth' in storedSettings) {
+                delete this.settings.manualFirstLineIndentWidth;
+                indentSettingsMigrated = true;
+            }
+        }
+        if (indentSettingsMigrated || wordcountPreferencesRemoved) await this.saveSettings();
+        const sectionStateKeysMigrated = migrateSectionStateKeys(this.settings);
+        if (sectionStateKeysMigrated) await this.saveSettings();
         // Issue #73 — propagate the wikilink-writer toggle to MetadataParser
         setWriteSceneFieldsAsWikilinks(this.settings.writeFieldsAsWikilinks !== false);
-        // Issue #78 — propagate wordcount-exclusion toggles to MetadataParser
-        setWordcountExclusions({
-            comments: this.settings.excludeCommentsFromWordcount !== false,
-            checklists: this.settings.excludeChecklistFromWordcount === true,
-        });
         setWordcountLocale(normalizeStoryLineLocale(this.settings.defaultProjectLanguage));
         // Migrate any absolute OS paths in extraFolders to vault-relative
         // paths so the vault adapter can find them. Cross-platform safe.
@@ -1258,13 +1474,11 @@ export default class SceneCardsPlugin extends Plugin {
 
     async saveSettings(): Promise<void> {
         this.applyImageSizingVariables();
+        this.applyStatusColorVariables();
         registerCustomStatuses(this.settings.customStatuses || []);
+        registerBuiltinStatusColors(this.settings.statusColors || {});
         setWriteSceneFieldsAsWikilinks(this.settings.writeFieldsAsWikilinks !== false);
         setTopLevelMirrorEnabled(this.settings.universalFieldsMirrorTopLevel !== false);
-        setWordcountExclusions({
-            comments: this.settings.excludeCommentsFromWordcount !== false,
-            checklists: this.settings.excludeChecklistFromWordcount === true,
-        });
         setWordcountLocale(normalizeStoryLineLocale(this.sceneManager?.getEffectiveLocale() ?? this.settings.defaultProjectLanguage));
         const toSave: Record<string, unknown> = { ...this.settings };
         if (this._systemMigrationDone) {
@@ -1320,6 +1534,36 @@ export default class SceneCardsPlugin extends Plugin {
         root.style.setProperty('--sl-location-tree-thumb-size', `${this.settings.locationTreeThumbSize}px`);
         root.style.setProperty('--sl-location-detail-portrait-width', `${this.settings.locationDetailPortraitWidth}px`);
         root.style.setProperty('--sl-location-detail-portrait-height', `${this.settings.locationDetailPortraitHeight}px`);
+    }
+
+    private applyStatusColorVariables(): void {
+        const root = activeDocument.body;
+        for (const [status, defaultColor] of Object.entries(BUILTIN_STATUS_DEFAULT_COLORS)) {
+            const override = this.settings.statusColors?.[status as keyof typeof BUILTIN_STATUS_DEFAULT_COLORS];
+            const color = typeof override === 'string' && /^#[0-9a-fA-F]{6}$/.test(override)
+                ? override
+                : defaultColor;
+            root.style.setProperty(`--sl-status-${status}`, color);
+        }
+    }
+
+    getManualIndentWidths(): { paragraph: string; inline: string } {
+        const tabIndent = this.settings.tabIndent || this.settings.manualFirstLineIndentWidth || '1.5em';
+        return {
+            paragraph: normalizeIndentWidth(tabIndent, '1.5em'),
+            inline: normalizeIndentWidth(
+                this.settings.inlineWidthMatchesTabIndent !== false ? tabIndent : this.settings.inlineIndentWidth,
+                '1.5em',
+            ),
+        };
+    }
+
+    applyManualIndentVariables(): void {
+        const root = activeDocument.documentElement;
+        const widths = this.getManualIndentWidths();
+        root.style.setProperty('--sl-manual-first-line-indent-width', widths.paragraph);
+        root.style.setProperty('--sl-inline-indent-width', widths.inline);
+        refreshManualIndentViews();
     }
 
     /**
@@ -1616,9 +1860,7 @@ export default class SceneCardsPlugin extends Plugin {
     ): Promise<void> {
         try {
             const adapter = this.app.vault.adapter;
-            if (!await adapter.exists(systemFolder)) {
-                await this.app.vault.createFolder(systemFolder);
-            }
+            if (!await adapter.exists(systemFolder)) return;
             const filePath = `${systemFolder}/${filename}`;
             const serialized = JSON.stringify(data, null, 2);
             // Issue #242 — skip the write when the serialized content is
@@ -1668,6 +1910,8 @@ export default class SceneCardsPlugin extends Plugin {
         this.settings.plotlineDescriptions = isRecord(plotlines.plotlineDescriptions)
             ? (plotlines.plotlineDescriptions as Record<string, string>)
             : {};
+        await this.arcManager.load();
+        this.arcManager.reconcileSettings(this.settings.tagColors, this.settings.plotlineDescriptions);
 
         // Per-project colour overrides (if the project has them stored)
         if (isRecord(plotlines.projectColors)) {
@@ -1812,6 +2056,7 @@ export default class SceneCardsPlugin extends Plugin {
             window.clearTimeout(this.writingStatsSaveTimer);
             this.writingStatsSaveTimer = null;
         }
+
         const flush = () => {
             try {
                 if (!this.sceneManager?.activeProject) return;
@@ -1826,6 +2071,52 @@ export default class SceneCardsPlugin extends Plugin {
             flush();
         } else {
             this.writingStatsSaveTimer = window.setTimeout(flush, 60_000);
+        }
+    }
+
+    private queueWritingChange(scenePath: string, before: string, after: string): void {
+        const pending = this.pendingWritingChanges.get(scenePath);
+        if (pending) window.clearTimeout(pending.timer);
+        const entry = {
+            before: pending?.before ?? before,
+            after,
+            timer: window.setTimeout(() => this.flushWritingChange(scenePath), 750),
+        };
+        this.pendingWritingChanges.set(scenePath, entry);
+    }
+
+    private flushWritingChange(scenePath: string): void {
+        const pending = this.pendingWritingChanges.get(scenePath);
+        if (!pending) return;
+        window.clearTimeout(pending.timer);
+        this.pendingWritingChanges.delete(scenePath);
+
+        const locale = this.sceneManager?.getEffectiveLocale();
+        const oldTokens = tokenizeWords(MetadataParser.extractBody(pending.before), locale)
+            .map(token => token.toLocaleLowerCase(locale));
+        const newTokens = tokenizeWords(MetadataParser.extractBody(pending.after), locale)
+            .map(token => token.toLocaleLowerCase(locale));
+        const counts = (tokens: string[]): Map<string, number> => {
+            const result = new Map<string, number>();
+            for (const token of tokens) result.set(token, (result.get(token) ?? 0) + 1);
+            return result;
+        };
+        const oldCounts = counts(oldTokens);
+        const newCounts = counts(newTokens);
+        let added = 0;
+        let deleted = 0;
+        for (const token of new Set([...oldCounts.keys(), ...newCounts.keys()])) {
+            const difference = (newCounts.get(token) ?? 0) - (oldCounts.get(token) ?? 0);
+            if (difference > 0) added += difference;
+            if (difference < 0) deleted -= difference;
+        }
+        this.writingTracker.recordChange(added, deleted);
+        this.scheduleWritingStatsSave();
+    }
+
+    flushPendingWritingChanges(): void {
+        for (const scenePath of [...this.pendingWritingChanges.keys()]) {
+            this.flushWritingChange(scenePath);
         }
     }
 
@@ -1859,6 +2150,7 @@ export default class SceneCardsPlugin extends Plugin {
         }
 
         await this.writeSystemJson('plotlines.json', plotlinesPayload);
+        await this.arcManager?.save();
 
         await this.writeSystemJson('characters.json', {
             characterAliases: this.settings.characterAliases || {},
@@ -1895,37 +2187,36 @@ export default class SceneCardsPlugin extends Plugin {
      * Save the plot grid data to the System/ folder under the active project.
      * This centralizes persistence and avoids views overwriting settings.
      */
-    async savePlotGrid(data: PlotGridData, expectedProjectKey?: string): Promise<void> {
+    async savePlotGrid(data: PlotGridData, expectedProjectKey?: string, allowEmptyData = false): Promise<boolean> {
         try {
-            if (expectedProjectKey && this.sceneManager.activeProject?.filePath !== expectedProjectKey) return;
+            if (expectedProjectKey && this.sceneManager.activeProject?.filePath !== expectedProjectKey) return false;
             const folder = this.getProjectSystemFolder();
             const filePath = `${folder}/plotgrid.json`;
             const adapter = this.app.vault.adapter;
 
             // Guard: never overwrite a file that has content with empty data
             const isEmpty = !data.rows || data.rows.length === 0;
-            if (isEmpty && await adapter.exists(filePath)) {
+            if (!allowEmptyData && isEmpty && await adapter.exists(filePath)) {
                 try {
                     const existing = await adapter.read(filePath);
                     const parsed = JSON.parse(existing);
                     if (parsed.rows && parsed.rows.length > 0) {
                         // Blocked: refusing to overwrite non-empty plotgrid with empty data
-                        return;
+                        return false;
                     }
                 } catch { /* file unreadable or invalid JSON — allow overwrite */ }
             }
 
             const contents = JSON.stringify(data, null, 2);
 
-            // ensure folder exists
-            if (!await adapter.exists(folder)) {
-                await this.app.vault.createFolder(folder);
-            }
-            if (expectedProjectKey && this.sceneManager.activeProject?.filePath !== expectedProjectKey) return;
+            if (!await adapter.exists(folder)) return false;
+            if (expectedProjectKey && this.sceneManager.activeProject?.filePath !== expectedProjectKey) return false;
 
             await adapter.write(filePath, contents);
+            return true;
         } catch (e) {
             new Notice('StoryLine: failed to save PlotGrid to vault: ' + String(e));
+            return false;
         }
     }
 
@@ -2011,13 +2302,20 @@ export default class SceneCardsPlugin extends Plugin {
         if (p.startsWith(locFolder + '/') || p === locFolder) return 'location';
         const codexFolder = normalizePath(this.sceneManager.getCodexFolder());
         if (p.startsWith(codexFolder + '/') || p === codexFolder) return 'codex';
+        if (this.characterManager.getCharacter(p)) return 'character';
+        if (this.locationManager.getItem(p)) return 'location';
+        if (this.codexManager.getEntry(p)) return 'codex';
         return null;
     }
 
     /**
      * Open the appropriate StoryLine view and navigate to the entity's detail panel.
      */
-    private async showEntityDetails(filePath: string): Promise<void> {
+    async showEntityDetails(filePath: string): Promise<void> {
+        const project = this.sceneManager.getProjectForFile(filePath);
+        if (project && project.filePath !== this.sceneManager.activeProject?.filePath) {
+            await this.sceneManager.setActiveProject(project);
+        }
         const kind = this.resolveEntityType(filePath);
         switch (kind) {
             case 'character': {
@@ -2087,17 +2385,59 @@ export default class SceneCardsPlugin extends Plugin {
      * Open the Scene Details inspector in the right sidebar.
      * If already open, just reveal it.
      */
-    async openSceneInspector(): Promise<void> {
+    async openSceneInspector(filePath?: string): Promise<void> {
         const { workspace } = this.app;
         const existing = workspace.getLeavesOfType(SCENE_INSPECTOR_VIEW_TYPE);
         if (existing.length > 0) {
             workspace.revealLeaf(existing[0]);
+            if (filePath) workspace.trigger('storyline:scene-focus', filePath);
             return;
         }
         const leaf = workspace.getRightLeaf(false);
         if (leaf) {
             await leaf.setViewState({ type: SCENE_INSPECTOR_VIEW_TYPE, active: true });
             workspace.revealLeaf(leaf);
+            if (filePath) workspace.trigger('storyline:scene-focus', filePath);
+        }
+    }
+
+    async openCommentInText(filePath: string, commentId: string): Promise<void> {
+        const scene = this.sceneManager.getScene(filePath);
+        const file = this.app.vault.getAbstractFileByPath(filePath);
+        if (!(file instanceof TFile)) return;
+        const source = scene?.body || await this.app.vault.cachedRead(file);
+        if (findCommentSourceOffset(source, commentId) < 0) return;
+
+        for (const leaf of this.app.workspace.getLeavesOfType(MANUSCRIPT_VIEW_TYPE)) {
+            if (!(leaf.view instanceof ManuscriptView)) continue;
+            this.app.workspace.revealLeaf(leaf);
+            if (await leaf.view.scrollToComment(filePath, commentId)) return;
+        }
+
+        let leaf = this.app.workspace.getLeavesOfType('markdown').find((candidate) =>
+            candidate.view instanceof MarkdownView && candidate.view.file?.path === filePath
+        );
+        if (!leaf) {
+            leaf = this.app.workspace.getLeaf('tab');
+            await leaf.openFile(file);
+        }
+        if (!(leaf.view instanceof MarkdownView)) return;
+
+        const editor = leaf.view.editor;
+        const offset = findCommentSourceOffset(editor.getValue(), commentId);
+        if (offset < 0) return;
+        const position = editor.offsetToPos(offset);
+        this.app.workspace.setActiveLeaf(leaf, { focus: true });
+        editor.setCursor(position);
+        editor.scrollIntoView({ from: position, to: position }, true);
+        editor.focus();
+    }
+
+    private async focusCommentInSidebar(filePath: string, commentId: string): Promise<void> {
+        await this.openSceneInspector(filePath);
+        const leaf = this.app.workspace.getLeavesOfType(SCENE_INSPECTOR_VIEW_TYPE)[0];
+        if (leaf?.view instanceof SceneInspectorView) {
+            leaf.view.selectComment(filePath, commentId);
         }
     }
 
@@ -3161,7 +3501,7 @@ export default class SceneCardsPlugin extends Plugin {
             // Series toggle at the top
             const seriesNameSetting = new Setting(modal.contentEl)
                 .setName('Series name')
-                .setDesc('Characters, locations, and codex entries will be shared across all books in this series.')
+                .setDesc('Characters, locations, and Codex entries will be shared across all books in this series.')
                 .addText((text: TextComponent) => {
                     text.setPlaceholder('My trilogy');
                     text.onChange((v: string) => (seriesName = v));
@@ -3170,7 +3510,7 @@ export default class SceneCardsPlugin extends Plugin {
 
             new Setting(modal.contentEl)
                 .setName('Create as series')
-                .setDesc('Wrap this book in a series folder with a shared codex.')
+                .setDesc('Wrap this book in a series folder with a shared Codex.')
                 .addToggle((toggle: ToggleComponent) => {
                     toggle.setValue(false);
                     toggle.onChange((v: boolean) => {
@@ -3204,8 +3544,19 @@ export default class SceneCardsPlugin extends Plugin {
                             new Notice('Please enter a series name.');
                             return;
                         }
+                        const safeTitle = title.trim().replace(/[\\/:*?"<>|]/g, '-');
+                        const safeSeriesName = seriesName.trim().replace(/[\\/:*?"<>|]/g, '-');
+                        if (createAsSeries && safeTitle.toLowerCase() === safeSeriesName.toLowerCase()) {
+                            new Notice(
+                                `Series name "${seriesName.trim()}" must differ from the book title. ` +
+                                `Please choose a different series name.`
+                            );
+                            return;
+                        }
                         try {
-                            const basePath = customFolder || undefined;
+                            const basePath = createAsSeries
+                                ? normalizePath(`${this.settings.storyLineRoot}/${safeSeriesName}`)
+                                : customFolder || undefined;
                             const project = await this.sceneManager.createProject(title.trim(), '', basePath);
                             await this.sceneManager.setActiveProject(project);
 
@@ -3296,7 +3647,7 @@ export default class SceneCardsPlugin extends Plugin {
         });
         const list = warningEl.createEl('ul');
         list.createEl('li', { text: 'All scenes' });
-        list.createEl('li', { text: 'All characters, locations and codex entries' });
+        list.createEl('li', { text: 'All characters, locations and Codex entries' });
         list.createEl('li', { text: 'All notes, research and archive items' });
         list.createEl('li', { text: 'Project settings and view data' });
         if (activeProject.seriesId || activeProject.seriesUuid) {
@@ -3950,7 +4301,7 @@ class SeriesManagementModal extends Modal {
         });
         const list = warningEl.createEl('ul');
         list.createEl('li', { text: 'All scenes' });
-        list.createEl('li', { text: 'All characters, locations and codex entries' });
+        list.createEl('li', { text: 'All characters, locations and Codex entries' });
         list.createEl('li', { text: 'All notes, research and archive items' });
         list.createEl('li', { text: 'The book will be removed from the series "' + meta.name + '".' });
         warningEl.createEl('p', {

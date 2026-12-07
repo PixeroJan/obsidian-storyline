@@ -15,6 +15,7 @@ import MarkdownIt from 'markdown-it';
 import { full as markdownItEmoji } from 'markdown-it-emoji';
 import markdownItMark from 'markdown-it-mark';
 import hljs from 'highlight.js';
+import { cssLengthToPoints, scanManualIndentMarkers } from '../utils/manualIndent';
 
 // ── Settings interface (StoryLine-scoped) ──────────────────────
 
@@ -28,6 +29,8 @@ export interface SLDocxSettings {
     pageSize: 'A4' | 'A5' | 'A3' | 'Letter' | 'Legal' | 'Tabloid';
     chunkingThreshold: number;
     enablePreprocessing: boolean;
+    manualFirstLineIndentWidth?: string;
+    inlineIndentWidth?: string;
 }
 
 export const SL_DEFAULT_DOCX_SETTINGS: SLDocxSettings = {
@@ -40,6 +43,8 @@ export const SL_DEFAULT_DOCX_SETTINGS: SLDocxSettings = {
     pageSize: 'A4',
     chunkingThreshold: 100000,
     enablePreprocessing: false,
+    manualFirstLineIndentWidth: '2em',
+    inlineIndentWidth: '1em',
 };
 
 // ── Internal interfaces ────────────────────────────────────────
@@ -86,6 +91,7 @@ interface SLDocumentElement {
     imageAlt?: string;
     imageWidth?: number;
     imageHeight?: number;
+    firstLineIndentMode?: 'manual' | 'none';
 }
 
 // ── Converter class ────────────────────────────────────────────
@@ -719,11 +725,31 @@ ${imageRels}</Relationships>`;
 
     private paragraphToXml(element: SLDocumentElement): string {
         const text = this.escapeXml(element.content || '');
+        const indentTwips = element.firstLineIndentMode === 'manual'
+            ? Math.round(cssLengthToPoints(this.settings.manualFirstLineIndentWidth || '2em', this.settings.defaultFontSize) * 20)
+            : element.firstLineIndentMode === 'none' ? 0 : undefined;
+        const paragraphProperties = indentTwips === undefined
+            ? '<w:pPr></w:pPr>'
+            : `<w:pPr><w:ind w:firstLine="${indentTwips}"/></w:pPr>`;
         if (!this.settings.preserveFormatting) {
-            return `<w:p>\n  <w:pPr></w:pPr>\n  <w:r>\n    <w:t>${text}</w:t>\n  </w:r>\n</w:p>`;
+            const runs = this.expandInlineSpacerRuns(`<w:r><w:t>${text.replace(/\{s:t\}/g, '\uE000')}</w:t></w:r>`);
+            return `<w:p>\n  ${paragraphProperties}\n  ${runs}\n</w:p>`;
         }
         const runs = this.parseInlineFormatting(element.content || '');
-        return `<w:p>\n  <w:pPr></w:pPr>\n  ${runs}\n</w:p>`;
+        return `<w:p>\n  ${paragraphProperties}\n  ${this.expandInlineSpacerRuns(runs)}\n</w:p>`;
+    }
+
+    private expandInlineSpacerRuns(xml: string): string {
+        const fontSize = this.settings.defaultFontSize;
+        const widthPoints = cssLengthToPoints(this.settings.inlineIndentWidth || '1em', fontSize);
+        const spacingTwips = Math.round((widthPoints - fontSize * 0.25) * 20);
+        return xml.replace(/<w:r>(<w:rPr>[\s\S]*?<\/w:rPr>)?<w:t(?: xml:space="preserve")?>([^<]*\uE000[^<]*)<\/w:t><\/w:r>/g, (_match, runProperties: string | undefined, text: string) => {
+            const spacer = `<w:r><w:rPr><w:spacing w:val="${spacingTwips}"/></w:rPr><w:t xml:space="preserve"> </w:t></w:r>`;
+            return text.split('\uE000').map((part, index, parts) => {
+                const run = part ? `<w:r>${runProperties || ''}<w:t xml:space="preserve">${part}</w:t></w:r>` : '';
+                return run + (index < parts.length - 1 ? spacer : '');
+            }).join('');
+        });
     }
 
     private codeBlockToXml(element: SLDocumentElement): string {
@@ -1094,11 +1120,11 @@ ${imageRels}</Relationships>`;
 
     private parseInlineFormatting(text: string): string {
         if (!this.settings.preserveFormatting) {
-            const escapedText = this.escapeXml(text);
+            const escapedText = this.escapeXml(text.replace(/\{s:t\}/g, '\uE000'));
             return `<w:r><w:t>${escapedText}</w:t></w:r>`;
         }
 
-        let result = text;
+        let result = text.replace(/\{s:t\}/g, '\uE000');
 
         // Emojis
         result = this.convertEmojis(result);
@@ -1239,6 +1265,22 @@ ${imageRels}</Relationships>`;
     private async parseMarkdownToElements(markdown: string): Promise<SLDocumentElement[]> {
         const elements: SLDocumentElement[] = [];
         const lines = markdown.split('\n');
+        const lineOffsets: number[] = [];
+        let sourceOffset = 0;
+        for (const sourceLine of lines) {
+            lineOffsets.push(sourceOffset);
+            sourceOffset += sourceLine.length + 1;
+        }
+        const indentScan = scanManualIndentMarkers(markdown);
+        const proseLineByOffset = new Map(indentScan.lines.map(line => [line.from, line]));
+        const markersByLine = new Map<number, typeof indentScan.markers>();
+        for (const marker of indentScan.markers) {
+            const lineStart = lineOffsets.find(offset => marker.from >= offset && marker.from <= offset + (lines[lineOffsets.indexOf(offset)]?.length ?? 0));
+            if (lineStart === undefined) continue;
+            const markers = markersByLine.get(lineStart) || [];
+            markers.push(marker);
+            markersByLine.set(lineStart, markers);
+        }
 
         let i = 0;
         let inCodeBlock = false;
@@ -1396,7 +1438,19 @@ ${imageRels}</Relationships>`;
                 const customHeight = standardImageMatch[4] ? parseInt(standardImageMatch[4]) : undefined;
 
                 let imageData = null;
-                if (url.startsWith('http://') || url.startsWith('https://')) {
+                const dataUrlMatch = url.match(/^data:image\/png;base64,([A-Za-z0-9+/=]+)$/i);
+                if (dataUrlMatch) {
+                    try {
+                        const binary = window.atob(dataUrlMatch[1]);
+                        const bytes = new Uint8Array(binary.length);
+                        for (let index = 0; index < binary.length; index++) {
+                            bytes[index] = binary.charCodeAt(index);
+                        }
+                        imageData = bytes.buffer;
+                    } catch (error) {
+                        console.error('StoryLine DOCX: Error decoding embedded image:', error);
+                    }
+                } else if (url.startsWith('http://') || url.startsWith('https://')) {
                     try {
                         const response = await requestUrl({ url });
                         if (response.status >= 200 && response.status < 300) imageData = response.arrayBuffer;
@@ -1507,7 +1561,18 @@ ${imageRels}</Relationships>`;
             }
 
             // Regular paragraphs
-            elements.push({ type: 'paragraph', content: line });
+            const sourceLine = proseLineByOffset.get(lineOffsets[i]);
+            const lineMarkers = markersByLine.get(lineOffsets[i]) || [];
+            let content = line;
+            for (const marker of [...lineMarkers].reverse()) {
+                const localFrom = marker.from - lineOffsets[i];
+                const localTo = marker.to - lineOffsets[i];
+                content = content.slice(0, localFrom) + (marker.kind === 'spacer' ? '\uE000' : '') + content.slice(localTo);
+            }
+            const firstLineIndentMode = sourceLine?.indentMarker?.kind === 'indent'
+                ? 'manual'
+                : sourceLine?.indentMarker?.kind === 'no-indent' ? 'none' : undefined;
+            elements.push({ type: 'paragraph', content, ...(firstLineIndentMode ? { firstLineIndentMode } : {}) });
             i++;
         }
 

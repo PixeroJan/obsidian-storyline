@@ -4,6 +4,7 @@ import { SceneManager } from '../services/SceneManager';
 import { SceneCardComponent } from '../components/SceneCard';
 import { InspectorComponent } from '../components/Inspector';
 import { QuickAddModal } from '../components/QuickAddModal';
+import { openStructureLabelModal } from '../components/StructureLabelModal';
 import { ShiftDatesModal } from '../components/ShiftDatesModal';
 import { renderViewSwitcher } from '../components/ViewSwitcher';
 import { enableDragToPan } from '../components/DragToPan';
@@ -14,8 +15,8 @@ import { applyMobileClass } from '../components/MobileAdapter';
 import { attachTooltip } from '../components/Tooltip';
 import { ButtonComponent, DropdownComponent, ItemView, Menu, Modal, Notice, Setting, TFile, TextComponent, WorkspaceLeaf } from 'obsidian';
 import * as obsidian from 'obsidian';
-import { BUILTIN_BEAT_SHEETS, Scene, SceneStatus, TIMELINE_MODES, TIMELINE_MODE_ICONS, TIMELINE_MODE_LABELS, TimelineMode, formatSceneLength, getStatusOrder, resolveStatusCfg } from '../models/Scene';
-import { getActDisplayLabel } from '../utils/actChapter';
+import { BUILTIN_BEAT_SHEETS, getTimelineGroupKey, Scene, SceneStatus, TIMELINE_MODES, TIMELINE_MODE_ICONS, TIMELINE_MODE_LABELS, TimelineMode, formatSceneLength, getStatusOrder, resolveStatusCfg } from '../models/Scene';
+import { getActDisplayLabel, getChapterDisplayLabel } from '../utils/actChapter';
 import { parseSceneLocations } from '../services/MetadataParser';
 
 /**
@@ -279,37 +280,58 @@ export class TimelineView extends ItemView {
         ]);
         const dateTs = scenes.map(s => this.parseSceneDateTimestamp(s));
         const timeTs = scenes.map(s => this.parseSceneTimeTimestamp(s));
+        const groupKeys = scenes.map(getTimelineGroupKey);
+        const previousInGroup = new Array<number | null>(scenes.length).fill(null);
+        const nextInGroup = new Array<number | null>(scenes.length).fill(null);
+        const lastIndexByGroup = new Map<string, number>();
+        for (let idx = 0; idx < scenes.length; idx++) {
+            const groupKey = groupKeys[idx];
+            if (!groupKey) continue;
+            previousInGroup[idx] = lastIndexByGroup.get(groupKey) ?? null;
+            lastIndexByGroup.set(groupKey, idx);
+        }
+        lastIndexByGroup.clear();
+        for (let idx = scenes.length - 1; idx >= 0; idx--) {
+            const groupKey = groupKeys[idx];
+            if (!groupKey) continue;
+            nextInGroup[idx] = lastIndexByGroup.get(groupKey) ?? null;
+            lastIndexByGroup.set(groupKey, idx);
+        }
         const dateInvalidFlags = scenes.map((s, idx) => {
             if (EXEMPT_FROM_DATE_ORDER_SET.has(s.timeline_mode)) return false;
-            const prev = idx > 0 ? dateTs[idx - 1] : null;
+            const prevIdx = previousInGroup[idx];
+            const prev = prevIdx !== null ? dateTs[prevIdx] : null;
             const curr = dateTs[idx];
-            const next = idx < scenes.length - 1 ? dateTs[idx + 1] : null;
+            const nextIdx = nextInGroup[idx];
+            const next = nextIdx !== null ? dateTs[nextIdx] : null;
             // Also exempt if the adjacent scene is exempt
-            if (prev !== null && curr !== null && prev > curr) {
-                if (!EXEMPT_FROM_DATE_ORDER_SET.has(scenes[idx - 1]?.timeline_mode)) return true;
+            if (prevIdx !== null && prev !== null && curr !== null && prev > curr) {
+                if (!EXEMPT_FROM_DATE_ORDER_SET.has(scenes[prevIdx].timeline_mode)) return true;
             }
-            if (next !== null && curr !== null && curr > next) {
-                if (!EXEMPT_FROM_DATE_ORDER_SET.has(scenes[idx + 1]?.timeline_mode)) return true;
+            if (nextIdx !== null && next !== null && curr !== null && curr > next) {
+                if (!EXEMPT_FROM_DATE_ORDER_SET.has(scenes[nextIdx].timeline_mode)) return true;
             }
             return false;
         });
         const timeInvalidFlags = scenes.map((s, idx) => {
             if (EXEMPT_FROM_DATE_ORDER_SET.has(s.timeline_mode)) return false;
-            const prevDate = idx > 0 ? dateTs[idx - 1] : null;
-            const nextDate = idx < scenes.length - 1 ? dateTs[idx + 1] : null;
-            const prevTime = idx > 0 ? timeTs[idx - 1] : null;
+            const prevIdx = previousInGroup[idx];
+            const nextIdx = nextInGroup[idx];
+            const prevDate = prevIdx !== null ? dateTs[prevIdx] : null;
+            const nextDate = nextIdx !== null ? dateTs[nextIdx] : null;
+            const prevTime = prevIdx !== null ? timeTs[prevIdx] : null;
             const currTime = timeTs[idx];
-            const nextTime = idx < scenes.length - 1 ? timeTs[idx + 1] : null;
+            const nextTime = nextIdx !== null ? timeTs[nextIdx] : null;
 
             let invalid = false;
-            if (prevTime !== null && currTime !== null) {
-                if (!EXEMPT_FROM_DATE_ORDER_SET.has(scenes[idx - 1]?.timeline_mode)) {
+            if (prevIdx !== null && prevTime !== null && currTime !== null) {
+                if (!EXEMPT_FROM_DATE_ORDER_SET.has(scenes[prevIdx].timeline_mode)) {
                     const datesEqual = (prevDate === null && dateTs[idx] === null) || (prevDate !== null && dateTs[idx] !== null && prevDate === dateTs[idx]);
                     if (datesEqual && prevTime > currTime) invalid = true;
                 }
             }
-            if (nextTime !== null && currTime !== null) {
-                if (!EXEMPT_FROM_DATE_ORDER_SET.has(scenes[idx + 1]?.timeline_mode)) {
+            if (nextIdx !== null && nextTime !== null && currTime !== null) {
+                if (!EXEMPT_FROM_DATE_ORDER_SET.has(scenes[nextIdx].timeline_mode)) {
                     const datesEqual = (nextDate === null && dateTs[idx] === null) || (nextDate !== null && dateTs[idx] !== null && nextDate === dateTs[idx]);
                     if (datesEqual && currTime > nextTime) invalid = true;
                 }
@@ -457,11 +479,13 @@ export class TimelineView extends ItemView {
         // blocking the main thread with 1500+ DOM nodes in a single frame.
         type TLItem =
             | { kind: 'divider'; actLabel: string; actNum: number | undefined }
+            | { kind: 'chapter-divider'; label: string; chapterLabel?: string; chapterNum?: number }
             | { kind: 'scene'; scene: Scene; globalIdx: number; dateInvalid: boolean; timeInvalid: boolean }
             | { kind: 'empty-act'; actLabel: string; actNum: number };
 
         const tlItems: TLItem[] = [];
         let lastRenderedAct: number | undefined = undefined;
+        let lastRenderedChapter: number | string | undefined;
         for (let globalIdx = 0; globalIdx < scenes.length; globalIdx++) {
             const scene = scenes[globalIdx];
             const currentAct = scene.act !== undefined ? Number(scene.act) : undefined;
@@ -474,7 +498,22 @@ export class TimelineView extends ItemView {
                     : 'No Act';
                 tlItems.push({ kind: 'divider', actLabel, actNum: currentAct });
                 lastRenderedAct = currentAct;
+                lastRenderedChapter = undefined;
             }
+            if (scene.chapter !== undefined && String(scene.chapter) !== String(lastRenderedChapter)) {
+                const chapterNum = Number(scene.chapter);
+                const chapterLabel = Number.isFinite(chapterNum) ? this.sceneManager.getChapterLabel(chapterNum) : undefined;
+                const chapterDisplayLabel = getChapterDisplayLabel(scene.chapter, chapterLabel);
+                tlItems.push({
+                    kind: 'chapter-divider',
+                    label: `CHAPTER ${scene.chapter}`,
+                    chapterLabel: chapterLabel
+                        ? chapterDisplayLabel.slice(`Chapter ${scene.chapter}: `.length)
+                        : undefined,
+                    chapterNum: Number.isFinite(chapterNum) ? chapterNum : undefined,
+                });
+            }
+            lastRenderedChapter = scene.chapter;
             tlItems.push({ kind: 'scene', scene, globalIdx, dateInvalid: dateInvalidFlags[globalIdx], timeInvalid: timeInvalidFlags[globalIdx] });
         }
 
@@ -503,6 +542,32 @@ export class TimelineView extends ItemView {
                     addInAct.addEventListener('click', (e) => {
                         e.stopPropagation();
                         this.openQuickAdd(actForClosure);
+                    });
+                }
+            } else if (item.kind === 'chapter-divider') {
+                const divider = track.createDiv('timeline-chapter-divider');
+                divider.createSpan({ cls: 'timeline-chapter-label', text: item.label });
+                if (item.chapterLabel) {
+                    divider.createSpan({ cls: 'timeline-chapter-subtitle', text: `· ${item.chapterLabel}` });
+                }
+                if (item.chapterNum !== undefined) {
+                    divider.addEventListener('contextmenu', event => {
+                        event.preventDefault();
+                        const menu = new Menu();
+                        menu.addItem(menuItem => menuItem
+                            .setTitle('Rename chapter')
+                            .setIcon('pencil')
+                            .onClick(() => openStructureLabelModal(
+                                this.app,
+                                'Chapter',
+                                item.chapterNum!,
+                                this.sceneManager.getChapterLabel(item.chapterNum!) || '',
+                                async label => {
+                                    await this.sceneManager.setChapterLabel(item.chapterNum!, label);
+                                    this.refresh();
+                                },
+                            )));
+                        menu.showAtMouseEvent(event);
                     });
                 }
             } else if (item.kind === 'scene') {
@@ -1118,9 +1183,9 @@ export class TimelineView extends ItemView {
         }
 
         // Show inspector for last clicked scene
-        if (this.plugin.isSceneInspectorOpen()) {
+        if (this.plugin.settings.showSceneDetailsInSidebar ?? true) {
             this.inspectorComponent?.hide();
-            this.app.workspace.trigger('storyline:scene-focus', scene.filePath);
+            void this.plugin.openSceneInspector(scene.filePath);
         } else {
             this.inspectorComponent?.show(scene);
         }
@@ -1746,7 +1811,7 @@ export class TimelineView extends ItemView {
             if (scene) scenes.push(scene);
         }
         if (scenes.length < 2) {
-            new Notice('Select at least two scenes (ctrl/cmd-click) to shift dates.');
+            new Notice('Select at least two scenes (ctrl/Cmd-click) to shift dates.');
             return;
         }
         const modal = new ShiftDatesModal(this.app, this.sceneManager, scenes);

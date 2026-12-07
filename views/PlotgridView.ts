@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-floating-promises, @typescript-eslint/no-misused-promises, @typescript-eslint/no-unnecessary-type-assertion, @typescript-eslint/no-redundant-type-constituents, @typescript-eslint/no-unused-vars -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
+/* eslint-disable @typescript-eslint/no-floating-promises, @typescript-eslint/no-misused-promises, @typescript-eslint/no-unnecessary-type-assertion, @typescript-eslint/no-redundant-type-constituents, @typescript-eslint/no-unused-vars -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
 import { App, ItemView, WorkspaceLeaf, Menu, Modal, TFile, Notice, MarkdownRenderer, Component } from 'obsidian';
 import * as obsidian from 'obsidian';
 import { CellData, ColumnMeta, RowMeta, PlotGridData } from '../models/PlotGridData';
@@ -18,7 +18,7 @@ import { enableDragToPan } from '../components/DragToPan';
 import { isMobile } from '../components/MobileAdapter';
 import { PLOTGRID_VIEW_TYPE } from '../constants';
 import { resolveTagColor, getPlotlineHSL, resolveStickyNoteColors, contrastTextColor } from '../settings';
-import { compareActChapter, getActDisplayLabel } from '../utils/actChapter';
+import { compareActChapter, getActDisplayLabel, getChapterDisplayLabel } from '../utils/actChapter';
 import { attachTooltip } from '../components/Tooltip';
 import type SceneCardsPlugin from '../main';
 import { Scene, getStatusOrder, resolveStatusCfg } from '../models/Scene';
@@ -56,6 +56,7 @@ export class PlotgridView extends ItemView {
     private currentFilter: SceneFilter = {};
     private currentSort: SortConfig = { field: 'sequence', direction: 'asc' };
     private dataLoadGeneration = 0;
+    private dataRevision = 0;
     private renderedProjectKey: string | null = null;
     private scrollRestoreGeneration = 0;
     private scrollRestoreFrame: number | null = null;
@@ -64,6 +65,7 @@ export class PlotgridView extends ItemView {
     private renderedRowTrackIndices = new Map<number, number>();
     /** Simple undo stack for plot grid cell operations */
     private undoStack: PlotGridData[] = [];
+    private pendingSaves = new Set<Promise<void>>();
     private static readonly MAX_UNDO = 20;
 
     constructor(leaf: WorkspaceLeaf, plugin?: SceneCardsPlugin) {
@@ -147,6 +149,7 @@ export class PlotgridView extends ItemView {
     private async loadData(): Promise<boolean> {
         const projectKey = this.getProjectKey();
         const generation = ++this.dataLoadGeneration;
+        const revision = this.dataRevision;
         try {
             let loaded: PlotGridData | null = null;
             if (this.plugin && typeof this.plugin.loadPlotGrid === 'function') {
@@ -156,6 +159,11 @@ export class PlotgridView extends ItemView {
                 loaded = null;
             }
             if (generation !== this.dataLoadGeneration || !this.isCurrentProject(projectKey)) return false;
+            if (revision !== this.dataRevision
+                || (this.saveDebounce && this.saveProjectKey === projectKey)
+                || !!this.wrapperEl?.querySelector('.plot-grid-cell.editing, input:focus, textarea:focus')) {
+                return false;
+            }
             if (loaded && typeof loaded === 'object') {
                 // Clamp zoom to the supported UI range (30%–200%). Older
                 // installs (or corrupted snapshots) sometimes wrote absurd
@@ -286,6 +294,7 @@ export class PlotgridView extends ItemView {
     }
 
     private scheduleSave() {
+        this.dataRevision++;
         const plugin = this.plugin;
         if (!plugin) return;
         const projectKey = this.getProjectKey();
@@ -294,27 +303,24 @@ export class PlotgridView extends ItemView {
         this.saveProjectKey = projectKey;
         // debounce and call plugin-level save API if available
         const timerId = window.setTimeout(async () => {
-            try {
-                if (this.getProjectKey() !== projectKey) return;
-                const dataToSave: PlotGridData = {
-                    rows: this.data.rows.map(row => ({ ...row })),
-                    columns: this.data.columns.map(column => ({ ...column })),
-                    cells: Object.fromEntries(
-                        Object.entries(this.data.cells).map(([key, cell]) => [key, { ...cell }])
-                    ),
-                    zoom: this.data.zoom,
-                    stickyHeaders: this.data.stickyHeaders,
-                    labelColumnWidth: this.getLabelColumnWidth(),
-                    collapsedSections: { ...(this.data.collapsedSections || {}) },
-                };
-                if (typeof plugin.savePlotGrid === 'function') {
-                    await plugin.savePlotGrid(dataToSave, projectKey);
+            const savePromise = (async () => {
+                try {
+                    if (this.getProjectKey() !== projectKey) return;
+                    const dataToSave = this.clonePlotGridData();
+                    if (typeof plugin.savePlotGrid === 'function') {
+                        await plugin.savePlotGrid(dataToSave, projectKey);
+                    }
+                    if (this.getProjectKey() !== projectKey) return;
+                    plugin.viewSnapshotService.scheduleAutoSave();
+                } catch (e) {
+                    // ignore save errors
                 }
-                if (this.getProjectKey() !== projectKey) return;
-                plugin.viewSnapshotService.scheduleAutoSave();
-            } catch (e) {
-                // ignore save errors
+            })();
+            this.pendingSaves.add(savePromise);
+            try {
+                await savePromise;
             } finally {
+                this.pendingSaves.delete(savePromise);
                 // Only clear if no newer timer was set during the async save.
                 if (this.saveDebounce === timerId) {
                     this.saveDebounce = null;
@@ -323,6 +329,140 @@ export class PlotgridView extends ItemView {
             }
         }, 500);
         this.saveDebounce = timerId;
+    }
+
+    private clonePlotGridData(): PlotGridData {
+        return {
+            rows: this.data.rows.map(row => ({ ...row })),
+            columns: this.data.columns.map(column => ({ ...column })),
+            cells: Object.fromEntries(
+                Object.entries(this.data.cells).map(([key, cell]) => [key, { ...cell }])
+            ),
+            zoom: this.data.zoom,
+            stickyHeaders: this.data.stickyHeaders,
+            labelColumnWidth: this.getLabelColumnWidth(),
+            collapsedSections: { ...(this.data.collapsedSections || {}) },
+        };
+    }
+
+    private async cancelScheduledSavesAndWait(): Promise<void> {
+        if (this.saveDebounce !== null) {
+            window.clearTimeout(this.saveDebounce);
+            this.saveDebounce = null;
+        }
+        this.saveProjectKey = null;
+        await Promise.all([...this.pendingSaves]);
+    }
+
+    private async findLatestResetBackup(projectKey: string): Promise<string | null> {
+        const plugin = this.plugin;
+        if (!plugin || !this.isCurrentProject(projectKey)) return null;
+        try {
+            const folder = plugin.getProjectSystemFolder();
+            const adapter = this.app.vault.adapter;
+            if (!await adapter.exists(folder)) return null;
+            const { files } = await adapter.list(folder);
+            if (!this.isCurrentProject(projectKey)) return null;
+            return files
+                .filter(path => /(?:^|\/)plotgrid-reset-backup-\d+\.json$/.test(path))
+                .sort((a, b) => {
+                    const timestampA = Number(a.match(/plotgrid-reset-backup-(\d+)\.json$/)?.[1] ?? 0);
+                    const timestampB = Number(b.match(/plotgrid-reset-backup-(\d+)\.json$/)?.[1] ?? 0);
+                    return timestampB - timestampA;
+                })[0] ?? null;
+        } catch {
+            return null;
+        }
+    }
+
+    private async resetGridWithBackup(): Promise<void> {
+        const plugin = this.plugin;
+        const projectKey = this.getProjectKey();
+        if (!plugin || !projectKey) {
+            new Notice('Cannot reset the plot grid without an active project.');
+            return;
+        }
+
+        const snapshot = this.clonePlotGridData();
+        let resetSaved = false;
+        try {
+            const folder = plugin.getProjectSystemFolder();
+            const adapter = this.app.vault.adapter;
+            if (!await adapter.exists(folder)) await this.app.vault.createFolder(folder);
+
+            let timestamp = Date.now();
+            let backupPath = `${folder}/plotgrid-reset-backup-${timestamp}.json`;
+            while (await adapter.exists(backupPath)) {
+                backupPath = `${folder}/plotgrid-reset-backup-${++timestamp}.json`;
+            }
+            await adapter.write(backupPath, JSON.stringify(snapshot, null, 2));
+            if (!this.isCurrentProject(projectKey)) return;
+
+            await this.cancelScheduledSavesAndWait();
+            if (!this.isCurrentProject(projectKey)) return;
+
+            const emptyGrid: PlotGridData = { rows: [], columns: [], cells: {}, zoom: 1 };
+            const saved = await plugin.savePlotGrid(emptyGrid, projectKey, true);
+            if (!saved) throw new Error('The empty grid could not be saved.');
+            resetSaved = true;
+            if (!this.isCurrentProject(projectKey)) return;
+
+            this.data = emptyGrid;
+            this.renderToolbar();
+            this.renderGrid();
+            plugin.viewSnapshotService.scheduleAutoSave();
+            new Notice(`Plot grid reset. Backup saved as ${backupPath.split('/').pop()}.`);
+        } catch (error) {
+            if (!resetSaved && this.isCurrentProject(projectKey)) this.scheduleSave();
+            const detail = error instanceof Error ? error.message : String(error);
+            new Notice(resetSaved
+                ? `Plot grid was reset, but the view could not refresh: ${detail}`
+                : `Plot grid reset failed; the current grid was kept. ${detail}`);
+        }
+    }
+
+    private async confirmRestoreResetBackup(backupPath: string): Promise<void> {
+        const plugin = this.plugin;
+        const projectKey = this.getProjectKey();
+        if (!plugin || !projectKey) return;
+
+        const fileName = backupPath.split('/').pop() ?? 'backup';
+        openConfirmModal(this.app, {
+            title: 'Restore plot grid backup',
+            message: `Restore ${fileName}? This replaces the current plot grid.`,
+            confirmLabel: 'Restore backup',
+            onConfirm: async () => {
+                try {
+                    const backup = JSON.parse(await this.app.vault.adapter.read(backupPath)) as PlotGridData;
+                    if (!Array.isArray(backup.rows) || !Array.isArray(backup.columns)
+                        || !backup.cells || typeof backup.cells !== 'object') {
+                        throw new Error('The backup file has an invalid format.');
+                    }
+                    if (!this.isCurrentProject(projectKey)) return;
+
+                    await this.cancelScheduledSavesAndWait();
+                    if (!this.isCurrentProject(projectKey)) return;
+                    const saved = await plugin.savePlotGrid(backup, projectKey, true);
+                    if (!saved) throw new Error('The backup could not be saved as the current grid.');
+                    if (!this.isCurrentProject(projectKey)) return;
+
+                    this.data = {
+                        ...backup,
+                        rows: backup.rows.map(row => ({ ...row })),
+                        columns: backup.columns.map(column => ({ ...column })),
+                        cells: Object.fromEntries(Object.entries(backup.cells).map(([key, cell]) => [key, { ...cell }])) as PlotGridData['cells'],
+                    };
+                    this.renderToolbar();
+                    this.renderGrid();
+                    plugin.viewSnapshotService.scheduleAutoSave();
+                    new Notice('Plot grid backup restored.');
+                } catch (error) {
+                    if (this.isCurrentProject(projectKey)) this.scheduleSave();
+                    const detail = error instanceof Error ? error.message : String(error);
+                    new Notice(`Could not restore plot grid backup. ${detail}`);
+                }
+            },
+        });
     }
 
     /** Push a deep clone of the current grid data onto the undo stack. */
@@ -551,7 +691,8 @@ export class PlotgridView extends ItemView {
             boxSizing: 'border-box',
         });
         alignSelect.title = 'Alignment for selection';
-        alignSelect.createEl('option', { text: 'Align', value: '', disabled: true });
+        const alignPlaceholder = alignSelect.createEl('option', { text: 'Align', value: '' });
+        alignPlaceholder.disabled = true;
         for (const [value, label] of [['left', 'Left'], ['center', 'Center'], ['right', 'Right']] as const) {
             const option = alignSelect.createEl('option', { text: label });
             option.value = value;
@@ -789,7 +930,7 @@ export class PlotgridView extends ItemView {
 
             const requiredRowHeights = new Map<number, number>();
 
-            const cellElements = Array.from(this.canvasEl.querySelectorAll<HTMLElement>('.plot-grid-cell[data-row][data-col]'));
+            const cellElements: HTMLElement[] = Array.from(this.canvasEl.querySelectorAll<HTMLElement>('.plot-grid-cell[data-row][data-col]'));
             for (const cellEl of cellElements) {
                 const rowIndex = Number(cellEl.dataset.row);
                 if (!Number.isInteger(rowIndex)) continue;
@@ -974,10 +1115,9 @@ export class PlotgridView extends ItemView {
                     const chNum = typeof scene.chapter === 'number' ? scene.chapter : parseInt(String(scene.chapter), 10);
                     const chapterLabels = (activeProject as unknown as { chapterLabels?: Record<number, string> })?.chapterLabels;
                     const rawChLabel = !isNaN(chNum) ? (chapterLabels?.[chNum] || '') : '';
-                    const cleanChLabel = rawChLabel.replace(/^Ch(?:apter)?\s*\d+\s*[—:]\s*/i, '');
                     dividers.push({
                         type: 'chapter',
-                        label: cleanChLabel ? `Ch ${scene.chapter}: ${cleanChLabel}` : `Chapter ${scene.chapter}`,
+                        label: getChapterDisplayLabel(scene.chapter, rawChLabel),
                         key: `chapter:${String(scene.act)}:${String(scene.chapter)}`,
                     });
                 }
@@ -1067,39 +1207,41 @@ export class PlotgridView extends ItemView {
         });
 
         // corner context menu (Reset grid moved here)
-        corner.addEventListener('contextmenu', (evt) => {
+        corner.addEventListener('contextmenu', async (evt) => {
             evt.preventDefault();
             const menu = new Menu();
             menu.addItem((it) => it.setTitle('Reset grid').onClick(() => {
                 class ConfirmModal extends Modal {
-                    onConfirm: () => void;
-                    constructor(app: App, onConfirm: () => void) { super(app); this.onConfirm = onConfirm; }
+                    onConfirm: () => Promise<void>;
+                    constructor(app: App, onConfirm: () => Promise<void>) { super(app); this.onConfirm = onConfirm; }
                     onOpen() {
                         const { contentEl } = this;
                         contentEl.createEl('h3', { text: 'Reset grid' });
-                        contentEl.createEl('p', { text: 'Are you sure you want to reset the grid? Resetting will delete everything.' });
+                        contentEl.createEl('p', { text: 'This removes all rows and columns, including custom columns, plus cell text, formatting, and scene links. A backup will be saved first and can be restored from this menu.' });
                         const btns = contentEl.createDiv();
                         const ok = btns.createEl('button', { text: 'Reset' });
-                        ok.addEventListener('click', () => { this.onConfirm(); this.close(); });
                         const cancel = btns.createEl('button', { text: 'Cancel' });
+                        ok.addEventListener('click', async () => {
+                            ok.disabled = true;
+                            cancel.disabled = true;
+                            await this.onConfirm();
+                            this.close();
+                        });
                         cancel.addEventListener('click', () => this.close());
                     }
                 }
-                const modal = new ConfirmModal(this.app, () => {
-                    // Cancel any in-flight debounced save BEFORE clearing the
-                    // grid. Otherwise the pending save (holding the pre-reset
-                    // state) fires after the reset and resurrects the grid —
-                    // the "grid disappears then reappears on its own" bug.
-                    if (this.saveDebounce) {
-                        window.clearTimeout(this.saveDebounce);
-                        this.saveDebounce = null;
-                    }
-                    this.data = { rows: [], columns: [], cells: {}, zoom: 1 };
-                    this.scheduleSave();
-                    this.renderGrid();
-                });
+                const modal = new ConfirmModal(this.app, () => this.resetGridWithBackup());
                 modal.open();
             }));
+            const projectKey = this.getProjectKey();
+            const backupPath = projectKey ? await this.findLatestResetBackup(projectKey) : null;
+            if (backupPath) {
+                menu.addSeparator();
+                menu.addItem((it) => it.setTitle('Restore last reset backup').onClick(() => {
+                    void this.confirmRestoreResetBackup(backupPath);
+                }));
+            }
+            if (projectKey && !this.isCurrentProject(projectKey)) return;
             menu.showAtMouseEvent(evt);
         });
 
@@ -1135,7 +1277,7 @@ export class PlotgridView extends ItemView {
                 el.empty();
                 el.appendChild(inp);
                 inp.focus();
-                const commit = () => { col.label = inp.value || col.label; this.scheduleSave(); this.renderGrid(); };
+                const commit = () => { col.label = inp.value || col.label; this.scheduleSave(); this.renderGrid(); this.refreshSelectedCellInspector(); };
                 inp.addEventListener('keydown', (ke) => { if (ke.key === 'Enter') { commit(); } else if (ke.key === 'Escape') { this.renderGrid(); } });
                 inp.addEventListener('blur', () => commit());
             });
@@ -1197,7 +1339,7 @@ export class PlotgridView extends ItemView {
                     const commitRename = () => {
                         const liveCol = this.data.columns[ci];
                         if (liveCol) liveCol.label = inp.value || liveCol.label;
-                        this.scheduleSave(); this.renderGrid(); modal.close();
+                        this.scheduleSave(); this.renderGrid(); this.refreshSelectedCellInspector(); modal.close();
                     };
                     inp.addEventListener('keydown', (ke) => { if (ke.key === 'Enter') commitRename(); });
                     const btn = modal.contentEl.createEl('button', { text: 'OK', cls: 'mod-cta' });
@@ -1320,7 +1462,7 @@ export class PlotgridView extends ItemView {
                 rowEl.appendChild(inp);
                 inp.focus();
                 inp.select();
-                const commit = () => { row.label = inp.value || row.label; this.scheduleSave(); this.renderGrid(); };
+                const commit = () => { row.label = inp.value || row.label; this.scheduleSave(); this.renderGrid(); this.refreshSelectedCellInspector(); };
                 inp.addEventListener('keydown', (ke) => { if (ke.key === 'Enter') { commit(); } else if (ke.key === 'Escape') { this.renderGrid(); } });
                 inp.addEventListener('blur', () => commit());
             });
@@ -1392,7 +1534,7 @@ export class PlotgridView extends ItemView {
                     const commitRename = () => {
                         const liveRow = this.data.rows[ri];
                         if (liveRow) liveRow.label = inp.value || liveRow.label;
-                        this.scheduleSave(); this.renderGrid(); modal.close();
+                        this.scheduleSave(); this.renderGrid(); this.refreshSelectedCellInspector(); modal.close();
                     };
                     inp.addEventListener('keydown', (ke) => { if (ke.key === 'Enter') commitRename(); });
                     const btn = modal.contentEl.createEl('button', { text: 'OK', cls: 'mod-cta' });
@@ -1761,11 +1903,11 @@ export class PlotgridView extends ItemView {
                                 .onClick(() => { void this.setNoteColor(note, preset.color, key); }));
                         });
                         menu.addItem(item => item
-                            .setTitle('Color: Custom…')
+                            .setTitle('Color: custom…')
                             .setIcon('pipette')
                             .onClick(() => { this.openNoteColorModal(linkedScene, key); }));
                         menu.addItem(item => item
-                            .setTitle('Color: Default')
+                            .setTitle('Color: default')
                             .setIcon('rotate-ccw')
                             .onClick(() => { void this.setNoteColor(linkedScene, undefined, key); }));
 
@@ -1979,6 +2121,10 @@ export class PlotgridView extends ItemView {
             if (this.wrapperEl?.querySelector('input:focus, textarea:focus')) return;
             const loaded = await this.loadData();
             if (!loaded || !this.isCurrentProject(projectKey)) return;
+            if ((this.saveDebounce && this.saveProjectKey === projectKey)
+                || !!this.wrapperEl?.querySelector('.plot-grid-cell.editing, input:focus, textarea:focus')) {
+                return;
+            }
             // If the view hasn't been opened yet, `wrapperEl` will be null — skip rendering
             if (!this.wrapperEl) return;
             this.renderToolbar();
@@ -2032,6 +2178,17 @@ export class PlotgridView extends ItemView {
                 // visual
                 el.setCssStyles({ boxShadow: 'inset 0 0 0 2px var(--interactive-accent)' });
                 this.applySelectionVisuals();
+    }
+
+    private refreshSelectedCellInspector(): void {
+        if (!this.inspectorEl || this.inspectorEl.style.display === 'none') return;
+        const rowIndex = this.selectedRow;
+        const colIndex = this.selectedCol;
+        if (rowIndex === null || colIndex === null) return;
+        const row = this.data.rows[rowIndex];
+        const col = this.data.columns[colIndex];
+        const cell = row && col ? this.data.cells[`${row.id}-${col.id}`] : undefined;
+        if (cell) this.showCellInspector(rowIndex, colIndex, cell);
     }
 
     private getCellElement(row: number, col: number): HTMLElement | null {
@@ -2704,10 +2861,18 @@ export class PlotgridView extends ItemView {
 
     private enterEditMode(cellEl: HTMLElement, cell: CellData, _contentEl: HTMLElement) {
         this.rowAutosizeGeneration++;
+        const rowIndex = Number(cellEl.dataset.row);
+        const colIndex = Number(cellEl.dataset.col);
+        const row = this.data.rows[rowIndex];
+        const col = this.data.columns[colIndex];
+        const cellKey = row && col ? `${row.id}-${col.id}` : cell.id;
+        const currentCell = this.data.cells[cellKey] ?? cell;
+        this.data.cells[cellKey] = currentCell;
+
         cellEl.classList.add('editing');
         cellEl.empty();
         const ta = cellEl.createEl('textarea');
-        ta.value = cell.content || '';
+        ta.value = currentCell.content || '';
         ta.setCssStyles({
             width: '100%',
             height: '100%',
@@ -2728,9 +2893,8 @@ export class PlotgridView extends ItemView {
         // Remove wrapper focusability while editing so it can't steal focus
         if (this.wrapperEl) this.wrapperEl.tabIndex = -1;
 
-        const hadContentBefore = !!(cell.content && cell.content.trim());
-        const hadLinkedScene = !!cell.linkedSceneId;
-        const rowIndex = Number(cellEl.dataset.row);
+        const hadContentBefore = !!(currentCell.content && currentCell.content.trim());
+        const hadLinkedScene = !!currentCell.linkedSceneId;
 
         let committed = false;
         const commit = () => {
@@ -2738,8 +2902,8 @@ export class PlotgridView extends ItemView {
             committed = true;
             // Restore wrapper focusability
             if (this.wrapperEl) this.wrapperEl.tabIndex = 0;
-            const liveCell = this.data.cells[cell.id] ?? cell;
-            liveCell.content = ta.value;
+            currentCell.content = ta.value;
+            const liveCell = currentCell;
             // Mark as manually edited so sync won't overwrite
             liveCell.manualContent = true;
             // Auto-Note: if toggled on and new non-empty text entered into an unlinked cell
@@ -2942,8 +3106,10 @@ export class PlotgridView extends ItemView {
     // ── Sync from Scenes ────────────────────────────────────────────────
 
     private openSyncModal() {
-        const scMgr = this.plugin?.sceneManager as SceneManager | undefined;
-        if (!scMgr) { new Notice('Scene manager not available'); return; }
+        const plugin = this.plugin;
+        const scMgr = plugin?.sceneManager as SceneManager | undefined;
+        if (!plugin || !scMgr) { new Notice('Scene manager not available'); return; }
+        const activePlugin = plugin;
         const scenes = scMgr.getAllScenes();
         if (scenes.length === 0) { new Notice('No scenes found in the active project'); return; }
 
@@ -2978,8 +3144,8 @@ export class PlotgridView extends ItemView {
                 colSourceSelect.createEl('option', { text: 'Plotlines (tags)', value: 'tags' });
                 colSourceSelect.createEl('option', { text: 'Locations', value: 'locations' });
                 // Add codex categories that appear in sidebar
-                const codexMgr = view.plugin?.codexManager;
-                const sidebarCats = (view.plugin as unknown as { settings?: { codexSidebarCategories?: string[] } })?.settings?.codexSidebarCategories;
+                const codexMgr = activePlugin.codexManager;
+                const sidebarCats = activePlugin.settings.codexSidebarCategories;
                 if (codexMgr && sidebarCats) {
                     for (const catId of sidebarCats) {
                         const catDef = codexMgr.getCategoryDef(catId);
@@ -3012,7 +3178,7 @@ export class PlotgridView extends ItemView {
                 modeSelect.createEl('option', { text: 'Merge — keep manual rows/columns, add missing', value: 'merge' });
                 modeSelect.createEl('option', { text: 'Replace — rebuild from scenes (manual data cleared)', value: 'replace' });
 
-                let showLinkedSceneCards = view.plugin?.settings.plotgridShowLinkedSceneCards ?? true;
+                let showLinkedSceneCards = activePlugin.settings.plotgridShowLinkedSceneCards ?? true;
                 new obsidian.Setting(contentEl)
                     .setName('Show linked scene cards in synced cells')
                     .setDesc('When enabled, synced cells display a preview card for their linked scene.')
@@ -3020,8 +3186,8 @@ export class PlotgridView extends ItemView {
                         .setValue(showLinkedSceneCards)
                         .onChange(async value => {
                             showLinkedSceneCards = value;
-                            view.plugin.settings.plotgridShowLinkedSceneCards = value;
-                            await view.plugin.saveSettings();
+                            activePlugin.settings.plotgridShowLinkedSceneCards = value;
+                            await activePlugin.saveSettings();
                             view.renderGrid();
                         }));
 
@@ -3039,8 +3205,8 @@ export class PlotgridView extends ItemView {
                 syncBtn.addEventListener('click', async () => {
                     const colSource = colSourceSelect.value;
                     const mode = modeSelect.value as 'merge' | 'replace';
-                    view.plugin.settings.plotgridShowLinkedSceneCards = showLinkedSceneCards;
-                    await view.plugin.saveSettings();
+                    activePlugin.settings.plotgridShowLinkedSceneCards = showLinkedSceneCards;
+                    await activePlugin.saveSettings();
                     view.performSync(colSource, mode);
                     this.close();
                 });
@@ -3453,10 +3619,11 @@ export class PlotgridView extends ItemView {
         // Stable key so we can always resolve the canonical cell in this.data
         const cellKey = `${row?.id}-${col?.id}`;
         const getCell = (): CellData => this.data.cells[cellKey] ?? cell;
+        const currentCell = getCell();
 
         // Resolve linked scene
         const scMgr = this.plugin?.sceneManager as SceneManager | undefined;
-        const linkedScene = (cell.linkedSceneId && scMgr) ? scMgr.getScene(cell.linkedSceneId) : undefined;
+        const linkedScene = (currentCell.linkedSceneId && scMgr) ? scMgr.getScene(currentCell.linkedSceneId) : undefined;
 
         // ── Header ──
         const header = el.createDiv('inspector-header');
@@ -3533,7 +3700,7 @@ export class PlotgridView extends ItemView {
         const textSection = cellBody.createDiv('inspector-section');
         textSection.createSpan({ cls: 'inspector-label', text: 'Content:' });
         const textArea = textSection.createEl('textarea', { cls: 'inspector-cell-textarea' });
-        textArea.value = cell.content || '';
+        textArea.value = currentCell.content || '';
         textArea.rows = 8;
         textArea.setCssStyles({
             width: '100%',
@@ -3550,19 +3717,20 @@ export class PlotgridView extends ItemView {
 
         // ── Scan results container ──
         const scanContainer = cellBody.createDiv('inspector-scan-results');
-        this.updateCellInspectorScan(scanContainer, cell);
+        this.updateCellInspectorScan(scanContainer, currentCell);
 
         // Track initial cell state for auto-note (only create once per empty cell)
-        const inspectorHadContent = !!(cell.content && cell.content.trim());
-        const inspectorHadLinkedScene = !!cell.linkedSceneId;
+        const inspectorHadContent = !!(currentCell.content && currentCell.content.trim());
+        const inspectorHadLinkedScene = !!currentCell.linkedSceneId;
 
         let textSaveTimer: number | null = null;
         textArea.addEventListener('input', () => {
             const liveCell = getCell();
             liveCell.content = textArea.value;
             liveCell.manualContent = true;
-            if (this.selectedRow !== null && this.selectedCol !== null) {
-                const gridCellEl = this.getCellElement(this.selectedRow, this.selectedCol);
+            this.scheduleSave();
+            if (this.selectedRow === rowIndex && this.selectedCol === colIndex) {
+                const gridCellEl = this.getCellElement(rowIndex, colIndex);
                 if (gridCellEl) {
                     const contentDiv = gridCellEl.querySelector('.plot-grid-cell-content') as HTMLElement | null;
                     if (contentDiv) contentDiv.textContent = liveCell.content || '';
@@ -3579,8 +3747,6 @@ export class PlotgridView extends ItemView {
             const liveCell = getCell();
             liveCell.content = textArea.value;
             liveCell.manualContent = true;
-            cell.content = textArea.value;
-            cell.manualContent = true;
             this.updateCellInspectorScan(scanContainer, liveCell);
             // Auto-Note from inspector: if toggled on and new text on a previously empty, unlinked cell
             const hasNewContent = !!(textArea.value && textArea.value.trim());
@@ -3738,4 +3904,4 @@ export class PlotgridView extends ItemView {
 }
 
 export default PlotgridView;
-/* eslint-enable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-floating-promises, @typescript-eslint/no-misused-promises, @typescript-eslint/no-unnecessary-type-assertion, @typescript-eslint/no-redundant-type-constituents, @typescript-eslint/no-unused-vars -- end of file-wide suppression block opened at line 1 */
+/* eslint-enable @typescript-eslint/no-floating-promises, @typescript-eslint/no-misused-promises, @typescript-eslint/no-unnecessary-type-assertion, @typescript-eslint/no-redundant-type-constituents, @typescript-eslint/no-unused-vars -- end of file-wide suppression block opened at line 1 */

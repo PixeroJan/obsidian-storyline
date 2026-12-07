@@ -4,6 +4,7 @@ import { App, TFile, parseYaml, stringifyYaml } from 'obsidian';
 import { Scene, SceneStatus, TIMELINE_MODES, TimelineMode } from '../models/Scene';
 import { coerceString } from '../utils/narrow';
 import { tokenizeWords, DEFAULT_STORYLINE_LOCALE, resolveLocale, type StoryLineLocale } from '../utils/locale';
+import { stripManualIndentMarkers } from '../utils/manualIndent';
 
 /**
  * Issue #73 — frontmatter scene fields that point at other entities (scenes,
@@ -44,17 +45,21 @@ export function setSceneTitleToStemMap(map: Map<string, string>): void {
     _sceneTitleToStem = map;
 }
 
-/**
- * Issue #78 — module-level toggles controlling what countWords skips:
- *  - %%…%% Obsidian comment blocks (default on)
- *  - markdown task lines like `- [ ]` / `- [x]` (default off)
- * Set from main.ts when settings load/save.
- */
-let _excludeCommentsFromWordcount = true;
-let _excludeChecklistFromWordcount = false;
-export function setWordcountExclusions(opts: { comments?: boolean; checklists?: boolean }): void {
-    if (typeof opts.comments === 'boolean') _excludeCommentsFromWordcount = opts.comments;
-    if (typeof opts.checklists === 'boolean') _excludeChecklistFromWordcount = opts.checklists;
+const _excludeCommentsFromWordcount = true;
+const _excludeChecklistFromWordcount = true;
+const _excludeCalloutsFromWordcount = true;
+
+function stripCallouts(text: string): string {
+    let inCallout = false;
+    return text.split(/\r?\n/).map(line => {
+        if (/^\s{0,3}>\s*\[![^\]]+\][+-]?(?:\s|$)/i.test(line)) {
+            inCallout = true;
+            return '';
+        }
+        if (inCallout && /^\s{0,3}>/.test(line)) return '';
+        inCallout = false;
+        return line;
+    }).join('\n');
 }
 
 /**
@@ -134,8 +139,12 @@ export class MetadataParser {
         const frontmatter = fmRaw as Partial<Scene> & Record<string, unknown>;
 
         const body = this.extractBody(content);
+        const arcPoint = this.parseBooleanFlag(
+            frontmatter.arcPoint ?? frontmatter.arcAnchor ?? (frontmatter.arc_anchor as boolean | undefined),
+        );
 
         return {
+            id: this.normalizeFrontmatterString(frontmatter.id ?? frontmatter.binderId ?? frontmatter.sceneId),
             filePath,
             type: 'scene',
             title: frontmatter.title || this.titleFromPath(filePath),
@@ -143,7 +152,7 @@ export class MetadataParser {
             chapter: frontmatter.chapter,
             sequence: frontmatter.sequence,
             chronologicalOrder: frontmatter.chronologicalOrder ?? (frontmatter.chronological_order as number | undefined),
-            pov: this.cleanWikilink(frontmatter.pov),
+            pov: this.cleanEntityWikilinkTarget(frontmatter.pov),
             characters: this.parseCharacters(frontmatter.characters),
             location: parseSceneLocations(frontmatter.location).join(', ') || undefined,
             timeline: frontmatter.timeline,
@@ -159,6 +168,7 @@ export class MetadataParser {
             tags: frontmatter.tags || [],
             setup_scenes: this.parseStringArray(frontmatter.setup_scenes),
             payoff_scenes: this.parseStringArray(frontmatter.payoff_scenes),
+            setup_payoff_labels: this.parseSetupPayoffLabels(frontmatter.setup_payoff_labels),
             ignored_detections: this.parseStringArray(frontmatter.ignored_detections),
             inactive: this.parseBooleanFlag(frontmatter.inactive),
             created: frontmatter.created,
@@ -180,11 +190,12 @@ export class MetadataParser {
             universalFields: hydrateUniversalFieldsFromTopLevel(
                 frontmatter,
                 frontmatter.universalFields && typeof frontmatter.universalFields === 'object'
-                    ? (frontmatter.universalFields as Record<string, string | string[]>)
+                        ? (frontmatter.universalFields as Record<string, string | string[] | boolean | number>)
                     : undefined,
-            ) as Record<string, string | string[]> | undefined,
+                    ) as Record<string, string | string[] | boolean | number> | undefined,
             beatsheet: frontmatter.beatsheet,
-            arcAnchor: this.parseBooleanFlag(frontmatter.arcAnchor ?? (frontmatter.arc_anchor as boolean | undefined)),
+            arcPoint,
+            arcAnchor: arcPoint,
         };
     }
 
@@ -208,6 +219,17 @@ export class MetadataParser {
         }
         // objects, arrays, symbols, etc. → undefined (never leak to Obsidian APIs)
         return undefined;
+    }
+
+    private static parseSetupPayoffLabels(value: unknown): Record<string, string> | undefined {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+        const labels: Record<string, string> = {};
+        for (const [rawPayoffId, rawLabel] of Object.entries(value)) {
+            const payoffId = rawPayoffId.trim();
+            const label = typeof rawLabel === 'string' ? rawLabel.trim() : '';
+            if (payoffId && label) labels[payoffId] = label;
+        }
+        return Object.keys(labels).length > 0 ? labels : undefined;
     }
 
     /**
@@ -257,7 +279,13 @@ export class MetadataParser {
             if (key === 'subtitle' && !value) { delete frontmatter[key]; continue; }
             if (key === 'color' && !value) { delete frontmatter[key]; continue; }
             if (key === 'beatsheet' && !value) { delete frontmatter[key]; continue; }
-            if (key === 'arcAnchor' && !value) { delete frontmatter[key]; continue; }
+            if (key === 'arcPoint' || key === 'arcAnchor') {
+                if (value) frontmatter.arcPoint = true;
+                else delete frontmatter.arcPoint;
+                delete frontmatter.arcAnchor;
+                delete frontmatter.arc_anchor;
+                continue;
+            }
             if (key === 'inactive' && !value) { delete frontmatter[key]; continue; }
             if (key === 'ignored_detections') {
                 if (Array.isArray(value) && value.length > 0) frontmatter[key] = value;
@@ -273,6 +301,12 @@ export class MetadataParser {
                 } else {
                     delete frontmatter[key];
                 }
+                continue;
+            }
+            if (key === 'setup_payoff_labels') {
+                const labels = this.parseSetupPayoffLabels(value);
+                if (labels) frontmatter[key] = labels;
+                else delete frontmatter[key];
                 continue;
             }
             if (key === 'universalFields') {
@@ -332,6 +366,71 @@ export class MetadataParser {
     }
 
     /**
+     * Rename exact character references while preserving wikilink display text
+     * and the existing scalar/list shape of the frontmatter values.
+     */
+    static async renameCharacterReferences(
+        app: App,
+        file: TFile,
+        oldName: string,
+        newName: string,
+    ): Promise<boolean> {
+        const content = await app.vault.read(file);
+        const frontmatter = this.extractFrontmatter(content);
+        if (!frontmatter) return false;
+
+        const replaceReference = (value: unknown): { value: unknown; changed: boolean } => {
+            if (typeof value !== 'string') return { value, changed: false };
+            const leading = value.match(/^\s*/)?.[0] ?? '';
+            const trailing = value.match(/\s*$/)?.[0] ?? '';
+            const trimmed = value.trim();
+            const wikilink = trimmed.match(/^\[\[([^|\]#]+)(#[^|\]]+)?(?:\|([^\]]*))?\]\]$/);
+            if (wikilink) {
+                const target = wikilink[1].trim();
+                if (target.localeCompare(oldName, undefined, { sensitivity: 'accent' }) !== 0) {
+                    return { value, changed: false };
+                }
+                const heading = wikilink[2] ?? '';
+                const display = wikilink[3] !== undefined ? `|${wikilink[3]}` : '';
+                return { value: `${leading}[[${newName}${heading}${display}]]${trailing}`, changed: true };
+            }
+            if (trimmed.localeCompare(oldName, undefined, { sensitivity: 'accent' }) !== 0) {
+                return { value, changed: false };
+            }
+            return { value: `${leading}${newName}${trailing}`, changed: true };
+        };
+
+        let changed = false;
+        const pov = replaceReference(frontmatter.pov);
+        if (pov.changed) {
+            frontmatter.pov = pov.value;
+            changed = true;
+        }
+
+        if (Array.isArray(frontmatter.characters)) {
+            frontmatter.characters = frontmatter.characters.map(value => {
+                const replaced = replaceReference(value);
+                changed = changed || replaced.changed;
+                return replaced.value;
+            });
+        } else if (typeof frontmatter.characters === 'string') {
+            const parts = frontmatter.characters.split(/([,;\n])/);
+            frontmatter.characters = parts.map(part => {
+                if (/^[,;\n]$/.test(part)) return part;
+                const replaced = replaceReference(part);
+                changed = changed || replaced.changed;
+                return replaced.value;
+            }).join('');
+        }
+
+        if (!changed) return false;
+        frontmatter.modified = new Date().toISOString().split('T')[0];
+        const body = this.extractBody(content);
+        await app.vault.modify(file, `---\n${stringifyYaml(frontmatter)}---\n${body}`);
+        return true;
+    }
+
+    /**
      * Generate frontmatter content for a new scene.
      *
      * Issue #77 \u2014 `extraFrontmatter` lets callers (SceneManager.createScene)
@@ -348,6 +447,7 @@ export class MetadataParser {
             type: 'scene',
             title: scene.title || 'Untitled Scene',
         };
+        if (scene.id) fm.id = scene.id;
 
         if (scene.act !== undefined) fm.act = scene.act;
         if (scene.chapter !== undefined) fm.chapter = scene.chapter;
@@ -365,6 +465,8 @@ export class MetadataParser {
         if (scene.tags?.length) fm.tags = scene.tags;
         if (scene.setup_scenes?.length) fm.setup_scenes = wrapArray(scene.setup_scenes);
         if (scene.payoff_scenes?.length) fm.payoff_scenes = wrapArray(scene.payoff_scenes);
+        const setupPayoffLabels = this.parseSetupPayoffLabels(scene.setup_payoff_labels);
+        if (setupPayoffLabels) fm.setup_payoff_labels = setupPayoffLabels;
         if (scene.notes) fm.notes = scene.notes;
         if (scene.notesFile) fm.notesFile = scene.notesFile;
         if (scene.synopsis) fm.synopsis = scene.synopsis;
@@ -378,7 +480,7 @@ export class MetadataParser {
         if (scene.subtitle) fm.subtitle = scene.subtitle;
         if (scene.color) fm.color = scene.color;
         if (scene.beatsheet) fm.beatsheet = scene.beatsheet;
-        if (scene.arcAnchor) fm.arcAnchor = true;
+        if (scene.arcPoint ?? scene.arcAnchor) fm.arcPoint = true;
         if (scene.inactive) fm.inactive = true;
         if (scene.codexLinks && Object.keys(scene.codexLinks).some(k => scene.codexLinks![k]?.length)) {
             fm.codexLinks = scene.codexLinks;
@@ -479,6 +581,17 @@ export class MetadataParser {
         return MetadataParser.stripPathAndExtension(inner);
     }
 
+    /** Resolve an entity wikilink by target while leaving its display alias presentation-only. */
+    private static cleanEntityWikilinkTarget(value: unknown): string | undefined {
+        if (value === undefined || value === null) return undefined;
+        if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') return undefined;
+        const source = String(value).trim();
+        const match = source.match(/^\[\[([^|\]]+)(?:\|[^\]]*)?\]\]$/);
+        if (!match) return this.cleanWikilink(source);
+        const target = match[1].split('#')[0].trim();
+        return this.stripPathAndExtension(target);
+    }
+
     /**
      * Normalise a plain scene-reference string to its title form:
      * drop any folder path prefix and a trailing `.md` extension.
@@ -499,9 +612,12 @@ export class MetadataParser {
      * Parse characters array, cleaning wikilinks
      */
     private static parseCharacters(chars: unknown): string[] | undefined {
-        if (!Array.isArray(chars)) return undefined;
-        return chars
-            .map((c: unknown) => this.cleanWikilink(String(c)) ?? '')
+        const values = Array.isArray(chars)
+            ? chars
+            : (typeof chars === 'string' ? chars.split(/[,;\n]/) : []);
+        if (values.length === 0) return undefined;
+        return values
+            .map((c: unknown) => this.cleanEntityWikilinkTarget(c) ?? '')
             .filter(s => s.length > 0);
     }
 
@@ -568,6 +684,8 @@ export class MetadataParser {
         if (_excludeChecklistFromWordcount) {
             working = working.replace(/^[ \t]*[-*+]\s*\[[ xX]\]\s.*$/gm, '');
         }
+        if (_excludeCalloutsFromWordcount) working = stripCallouts(working);
+        working = stripManualIndentMarkers(working);
         // Remove markdown headers, links, etc
         const cleaned = working
             .replace(/^#+\s+.*/gm, '')
@@ -593,6 +711,8 @@ export class MetadataParser {
         if (_excludeChecklistFromWordcount) {
             working = working.replace(/^[ \t]*[-*+]\s*\[[ xX]\]\s.*$/gm, '');
         }
+        if (_excludeCalloutsFromWordcount) working = stripCallouts(working);
+        working = stripManualIndentMarkers(working);
         const cleaned = working
             .replace(/^#+\s+.*/gm, '')
             .replace(/\[\[.*?\]\]/g, '')
@@ -600,6 +720,23 @@ export class MetadataParser {
             .replace(/\s+/g, ' ')
             .trim();
         return cleaned.length;
+    }
+
+    /** Persist derived counts after Obsidian has completed its editor save. */
+    static async syncDerivedFrontmatter(app: App, file: TFile): Promise<void> {
+        await app.vault.process(file, (content) => {
+            const frontmatter = this.extractFrontmatter(content);
+            if (!frontmatter || frontmatter.type !== 'scene') return content;
+
+            const body = this.extractBody(content);
+            const wordcount = this.countWords(body);
+            const charcount = this.countChars(body);
+            if (frontmatter.wordcount === wordcount && frontmatter.charcount === charcount) return content;
+
+            frontmatter.wordcount = wordcount;
+            frontmatter.charcount = charcount;
+            return `---\n${stringifyYaml(frontmatter)}---\n${body}`;
+        });
     }
 
     /**

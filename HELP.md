@@ -23,8 +23,10 @@ StoryLine transforms your Obsidian vault into a full-featured book planning and 
   - [Stats View](#stats-view)
   - [Navigator View](#navigator-view)
   - [Scene Details Sidebar](#scene-details-sidebar)
+    - [Inline Comments](#inline-comments)
   - [Research Sidebar](#research-sidebar)
 - [Scene Cards](#scene-cards)
+- [Scene Filename Synchronization](#scene-filename-synchronization)
 - [Scene Subtitles](#scene-subtitles)
 - [Scene Archive](#scene-archive)
 - [Inactive Scenes](#inactive-scenes)
@@ -160,6 +162,13 @@ The main workspace — a Kanban-style board that displays your scenes as cards.
 - **Search** — type in the search bar to filter scenes by title, content, characters, or tags.
 - **Beat Sheet Templates** — apply a beat sheet template (Save the Cat, 3-Act, Hero's Journey, Seven-Point, Story Circle, Romancing the Beat, 27 Chapter Method) from the Structure modal.
 - **Act labels** — custom labels on act dividers (e.g., beat names); inline-editable.
+- **Chapter labels** — give chapters project-level display names without changing the chapter number stored on scenes. Right-click a chapter column header to rename its label; the name is shown in chapter columns and other chapter headings, including manuscript exports.
+
+### Scene Filename Synchronization
+
+Run the Command Palette command **Synchronize scene filenames from metadata** when a project is active. StoryLine shows a preview of every proposed filename before applying the changes. The command uses each scene's current act and sequence metadata, handles filename swaps safely, and does not change scene frontmatter or body content.
+
+Editing a scene title, resequencing, and act/chapter metadata edits do not rename scene files. Use this command when you want filenames synchronized with act and sequence metadata. It avoids treating a scene's own current filename as a collision, while still resolving genuine duplicate filenames safely. If no changes are needed, StoryLine reports that scene filenames are already synchronized.
 
 ### Corkboard Mode
 
@@ -206,6 +215,7 @@ Visualize your scenes on a chronological timeline.
 - Click a scene to edit its time properties.
 - Supports multiple timelines for complex narratives.
 - Add acts and chapters from the toolbar.
+- **Chapter dividers** — dividers appear when the chapter changes. Right-click one to set or clear its project-level display label; scene chapter values and sorting remain unchanged.
 - **Order Toggle** — switch between **Reading Order** (scene sequence) and **Chronological Order** (in-story timeline). See [Reading Order vs Chronological Order](#reading-order-vs-chronological-order).
 - **Dual-order badges** — each scene card shows both its reading-order number and chronological-order number.
 - **Beat Sheet Templates** — apply a story structure template from the Structure modal.
@@ -235,6 +245,7 @@ Track your story's plotlines (tags) across the narrative. Two view modes are ava
 #### Common Features
 - **Rename** or **delete** plotlines across all scenes at once.
 - **Descriptions / notes** *(new in 1.10.51)* — click the **file-text** icon on a plotline header to add a short note reminding you what the plotline is supposed to do. The description is shown under the plotline header in list view, and is carried over when you rename the plotline. Useful for tracking open threads ("the mage in the tower") without resorting to a full plotline for every small detail.
+- **Thread ends at** — choose the scene where a plotline resolves. Plot-hole checks ignore later appearances of that plotline while still checking for gaps between Acts up to its ending scene.
 - Visualize plotline density and coverage.
 - Scenes default to **reading order** (chapter). Toggle to chronological order from the toolbar.
 
@@ -244,7 +255,7 @@ A Scrivenings-style continuous document view that presents your entire story as 
 
 - **Embedded editing** — every scene is a fully functional Obsidian Live Preview editor. Click into any scene and start typing.
 - **Continuous reading** — scenes are arranged in reading order (act → chapter → sequence) with no frontmatter visible.
-- **Act & chapter headings** — automatic section dividers appear whenever the act or chapter changes.
+- **Act & chapter headings** — automatic section dividers appear whenever the act or chapter changes. Right-click a chapter divider to set or clear its project-level display label; the scene's chapter value is unchanged.
 - **Scene dividers** — each scene block shows a subtle header with the scene title and a color-coded status badge (idea, draft, written, etc.).
 - **Clickable titles** — click any scene title to open that scene file in a new tab.
 - **Plain Text toggle** — hides wiki-link styling, tag `#` prefixes, and external-link URLs so the text reads like clean prose. Defaults to ON for first-time users; the toolbar remembers your last choice (ON or OFF) across view switches and Obsidian restarts.
@@ -366,7 +377,7 @@ Every Codex category (Items, Creatures, Lore, Organizations, Culture, Systems, a
 
 These rules are applied by the Link Scanner when it scans scene bodies for plain-text mentions, so you have fine-grained control over which words get linked — useful for complex name-play in speculative fiction.
 
-> **Tip:** The scanner automatically treats the first word of a character's name as an alias (e.g. "Anna" for "Anna Svensson"), but skips this for titles (Lady, Lord, Sir, …) and descriptive phrases ("Lady of Dreams", "Keeper of the Keys") to avoid false positives.
+> **Tip:** First names are not inferred as aliases, which avoids matching unrelated characters who share a common first name. Add a nickname or explicit alias to a character when you want that form to match.
 
 ### Stats View
 
@@ -388,11 +399,13 @@ Section defaults can be set to expanded, collapsed, or remembered so the dashboa
 
 #### 3. Writing History (collapsible)
 - **Daily bar chart** — words written per day, with a range selector: 7d, 30d, 90d, or All.
-- Hover any bar to see the exact date and word count.
+- **Calendar heatmap** — switch from the trend chart to a year-at-a-glance calendar of daily writing activity. Month and weekday labels follow your operating system's language, and leap days are included.
+- Hover a bar or calendar day to see the date and word count.
 
 #### 4. Progress Breakdown (collapsible)
 - **By status** — word counts for each status stage (idea → final).
 - **By chapter** — word count per chapter, with outlier highlighting for unusually short or long chapters.
+- **Chapter word goals** — set a word target for each numbered chapter and track actual words against it. Goals stay with their chapters when chapters are renumbered.
 - **Act balance** — stacked bars showing how evenly your acts are distributed.
 
 #### 5. Characters & World (collapsed by default)
@@ -550,12 +563,11 @@ Each scene is a Markdown file with YAML frontmatter. StoryLine manages these fie
 
 **References as wikilinks** *(since 1.9.6)* — `pov`, `location`, `characters`, `setup_scenes` and `payoff_scenes` are written as Obsidian `[[wikilinks]]` by default so they auto-update when you rename a character or scene. Plain-text values still work — readers accept either form. Toggle the writer at **Settings → Write scene references as wikilinks**.
 
-**Wordcount exclusions** *(since 1.9.6)* — Two toggles under **Settings → Scene Cards** control what `MetadataParser.countWords` actually counts:
+**Wordcount exclusions** *(since 1.9.6)* — StoryLine always excludes Obsidian `%%comment%%` blocks, Markdown checkbox/task lines (`- [ ]`, `- [x]`), and complete callout blocks from word and character counts. Ordinary blockquotes remain counted. These exclusions are fixed behavior and are not configurable.
 
-- **Exclude `%%comments%%` from wordcount** *(default on)* — Obsidian comment blocks are stripped before counting, so author notes and TODOs do not inflate scene/manuscript totals.
-- **Also ignore checkbox lines** *(default off)* — When enabled, lines starting with `- [ ]` or `- [x]` are also stripped, useful for outline-style scenes that mix prose with task lists.
+These exclusions apply to scene cards, the inspector, the Writing Tracker, and exports. Scene word and character counts are also written back to scene frontmatter after the editor saves.
 
-These settings flow through scene cards, the inspector, the Writing Tracker, and exports.
+**Manual paragraph indentation** — The formatting toolbar and command palette provide **Indent First Line**, **No First-Line Indent**, and **Insert Inline Spacer**. The source markers are `{s:i}` (indent), `{s:n}` (no indent), and `{s:t}` (insert an inline spacer). At a prose paragraph's logical start, `Tab` writes `{s:i}`; at an interior caret it writes `{s:t}`. `Shift+Tab` cycles through indent, automatic, and no-indent states. To start code, insert a fenced code block with three backticks or use Obsidian's **Insert code block** command; Tab inside the code block retains Obsidian's native code indentation. Obsidian also retains native indentation in lists. These markers render in the editor and Reading view, are excluded from counts, and are interpreted in DOCX/HTML/PDF exports. Without a marker-aware renderer, they appear as literal Markdown text. Existing leading tabs are ambiguous with code and are not converted automatically. The width settings use Scribe-compatible keys: `tabIndent`, `inlineWidthMatchesTabIndent`, and `inlineIndentWidth`. Width preferences are local to each app; the Markdown markers do not carry a width, so set the same values in both apps for matching display.
 
 **Count unit: words or characters** *(since 1.10.31)* — A **Count unit for scene lengths** dropdown under **Settings → Scene Cards** lets you choose whether scene cards, the Timeline, and the Inspector show scene length in **Words** (default) or **Characters**. The character count is stored in a new `charcount` frontmatter field and applies the same exclusions as the word count. Handy for prose writers who track length in characters (e.g. Russian, Chinese, Japanese).
 
@@ -624,6 +636,14 @@ Click any scene card to open the **Inspector Panel** on the right side. It provi
 - **Time & Order** — story date, story time, chronological order, timeline mode, and timeline strand (see [Reading Order vs Chronological Order](#reading-order-vs-chronological-order) and [Timeline Modes](#timeline-modes)).
 - **Open scene** — click to open the full Markdown file in reading view (frontmatter stays hidden).
 
+### Inline Comments
+
+Comments stay in the scene text and are compatible with Scribe.
+
+- **Add a point comment** — open the **Comments** tab in the Scene Details sidebar and click **Add comment**. The comment is placed at the end of the scene.
+- **Comment on selected text** — select text in a scene editor, right-click, then choose **Insert → Insert comment**. With no text selected, the comment is placed at the cursor as a vertical line marker.
+- **Navigate between text and comments** — click highlighted text or a point marker to open the Comments tab and select its entry. Click a comment in the sidebar to scroll the scene editor to its marker.
+
 ---
 
 ## Filtering & Presets
@@ -675,8 +695,11 @@ Link scenes that set up (foreshadow) and pay off (resolve) each other:
 2. Scroll to the **Setup / Payoff** section.
 3. Type a scene title in the **Sets up** or **Set up by** input to search and select. Existing links appear as removable pills.
 4. Links are bidirectional — if Scene A "sets up" Scene B, Scene B shows Scene A under "Set up by".
+5. Add an optional label beside a linked payoff from either scene's Inspector. The label appears on that relationship in the Stats View.
 
-Links are stored by **scene title** (or as `[[wikilinks]]` to the scene). The reader is tolerant of other forms too — plain file paths (`"MyProject/Scenes/Scene 10.md"`) and filenames with a `.md` extension are normalised to the scene title automatically, so links written that way still resolve. The recommended form is a plain title or a `[[wikilink]]`.
+Labels are stored in the setup scene's top-level `setup_payoff_labels` frontmatter map, keyed by the payoff scene's project-relative Markdown path. Editing from the payoff scene still updates the setup scene, so each label is stored only once. Blank labels are omitted, and the key follows a payoff scene when its file is renamed or moved.
+
+Setup/payoff links continue to use scene titles or `[[wikilinks]]`. The reader is tolerant of other forms too — plain file paths (`"MyProject/Scenes/Scene 10.md"`) and filenames with a `.md` extension are normalised to the scene title automatically, so links written that way still resolve. The recommended form is a plain title or a `[[wikilink]]`.
 
 The Stats View and Plot Hole Detection will warn about:
 - Setups without payoffs.
@@ -834,7 +857,7 @@ Each scene can have an external **notes file** for editorial comments, reminders
 
 Arc Points *(introduced in 1.10.18, [issue #128](https://github.com/PixeroJan/obsidian-storyline/issues/128))* mark **arc milestones** — planned narrative beats on a character's arc journey, such as "Mira discovers she is dying" or "Jonas burns the archive". They let you plan at *arc granularity* alongside scene granularity, without conflating the two.
 
-An Arc Point is a regular scene file with one extra frontmatter boolean: `arcAnchor: true`. This is independent of `status` — it describes what the node *means narratively* (an arc milestone), not where it is in the production pipeline. A common workflow is to create Arc Points as lightweight **stub scenes** (`status: stub`) for beats you intend to write later — possibly in a future book — then let them grow into fully-written scenes over time. The Arc Point flag stays on when a stub becomes a real scene, because the scene *is* the arc beat; removing it would be semantically wrong. `status` continues to evolve from `stub` → `draft` → `done` on its own track.
+An Arc Point is a regular scene file with one extra frontmatter boolean: `arcPoint: true`. This is independent of `status` — it describes what the node *means narratively* (an arc milestone), not where it is in the production pipeline. Older scenes with `arcAnchor: true` are still recognized; StoryLine writes the canonical `arcPoint` key when the value is updated. A common workflow is to create Arc Points as lightweight **stub scenes** (`status: stub`) for beats you intend to write later — possibly in a future book — then let them grow into fully-written scenes over time. The Arc Point flag stays on when a stub becomes a real scene, because the scene *is* the arc beat; removing it would be semantically wrong. `status` continues to evolve from `stub` → `draft` → `done` on its own track.
 
 > **Why use stub scenes instead of just notes?** Because Arc Points render on the Subway map and Board alongside real scenes, giving you a visual arc landscape across your story (and, with the `_Plotline` naming convention, across a series). Without the flag, stub scenes are indistinguishable from real scenes and create noise in word counts, the Validator, and the Timeline. The Arc Point flag + the **All / Scenes / Arc Points** filter let you switch between the two lenses in one click.
 
@@ -842,7 +865,7 @@ An Arc Point is a regular scene file with one extra frontmatter boolean: `arcAnc
 
 ### How to mark a scene as an Arc Point
 
-Open the Scene Details sidebar and check the **Arc Point** checkbox on the Details tab. The scene's frontmatter gets `arcAnchor: true`.
+Open the Scene Details sidebar and check the **Arc Point** checkbox on the Details tab. The scene's frontmatter gets `arcPoint: true`.
 
 ### Where Arc Points appear
 
@@ -1248,7 +1271,11 @@ The **Characters View** includes a visual relationship map:
 
 Relationships are populated from the character profile editor:
 
-The Relationships section in a character profile uses structured relation rows. Choose a relation type, select a target character, and use the **Two-way relationship** checkbox when the reverse relation should also be created. Existing relations without a `twoWay` value remain two-way for compatibility.
+The **Relationships** section in a character profile is for Character-to-Character links and retains the existing relation types and relationship history. Use the separate **Entity Relationships** section below it to link the Character to a Creature, Organization, or another enabled Codex category. Add an entity relationship, enter its custom relationship type, then search for and select the target. Duplicate names are disambiguated in the suggestions. Use **Two-way relationship** when the reverse relation should also be created; optional inverse labels are supported. Existing relations without a `twoWay` value remain two-way for compatibility.
+
+Codex entry profiles have a **Relationships** editor for links to Characters or entries in any enabled Codex category. For example, relate one Organization to another. The Character Relationship Map remains focused on Character-to-Character links.
+
+Typed relationships are stored in the same `relations` frontmatter field on Characters and Codex entries. New links use stable entity IDs, while existing name-only Character relationships continue to load without a migration. Two-way links also store the inverse row on the target entity; one-way links do not.
 
 The **Relationship history** section records past or temporary relationship periods without changing the current relationship list. Use **+ add period** for each separate period, including on-and-off relationships between the same characters. Each period has its own role, target, two-way setting, and start/end range.
 
@@ -1350,7 +1377,7 @@ StoryLine includes a **Link Scanner** that automatically extracts `[[wikilinks]]
 
 ## Cross-Entity References
 
-StoryLine now tracks **cross-entity references** across your entire project. When you mention a character in a location description, or reference a location in a codex entry, StoryLine detects the connection and displays it in a **"Referenced By"** panel on the entity's side panel.
+StoryLine tracks **cross-entity references** across your entire project. In addition to mentions in text, folder-linked fields can create explicit directional references between Characters, Locations, Worlds, and Codex entries. The target entity shows incoming links in its **Referenced by** panel. Typed relationships are managed separately in each entity's **Relationships** section.
 
 ### How It Works
 
@@ -1358,7 +1385,7 @@ StoryLine now tracks **cross-entity references** across your entire project. Whe
 2. Use `#tags` that match entity names (e.g., `#MagicSword` will reference a codex entry named "MagicSword").
 3. Plain-text name mentions (without brackets or #) are also detected automatically.
 4. StoryLine scans all entities and scenes and builds a reverse reference index.
-5. Open any character, location, or codex detail page — the side panel shows a **"Referenced By"** section listing every entity and scene that mentions it.
+5. Open any character, location, or codex detail page — the side panel shows a **"Referenced by"** section listing entities and scenes that refer to it.
 
 ### What Gets Scanned
 
@@ -1378,12 +1405,13 @@ References are grouped by type:
 - **Codex category name** (e.g., "Items", "Creatures") — codex entries that mention it
 - **Scene** — scenes that contain a wikilink or name match
 
-Each reference is a clickable link that opens the source file.
+Each reference is a clickable link that opens the source file. Explicit folder-linked relationships can also be added or removed from this panel; edits update the source field only.
 
 ### Tips
 
 - Use `[[wikilinks]]` or `#tags` for guaranteed detection — plain-text matching depends on exact name matches.
 - `#tags` are matched case-insensitively: `#magicsword` will match a codex entry named "MagicSword".
+- If two entities share a name, use a full-path wikilink to identify the intended note. Plain-text mentions and tags cannot distinguish between same-named entities.
 - The scanner updates every time you open an entity detail page, so new connections appear immediately.
 - Self-references are excluded (a character's own fields won't list itself).
 
@@ -1594,6 +1622,8 @@ The selected scenes are exported in the normal act → chapter → sequence orde
 | **PDF (.pdf)** | Rendered via the built-in print engine. Desktop only |
 | **DOCX (.docx)** | Word document ready for editors, agents, or print. Works on desktop and mobile |
 
+**Codex export** — In **Export project**, choose **Codex** from the **Content** dropdown, select the entity groups to include, then click **Export**. The Format control is disabled and shows **ZIP archive (.zip)** because Codex exports have one format. The archive contains Markdown sheets, referenced vault images, a `manifest.json` with the export schema and source mappings, and a README. Each sheet includes its record fields, custom and universal fields, Notes, and Story Notes. **Export Codex** remains available as a command-palette shortcut.
+
 ### Manuscript Options *(new in 1.9.9)*
 
 The export dialog also includes **Include inactive scenes** *(default: off)*. Parked scenes marked inactive are normally hidden from exports; switch this on when you want to include them in a review copy or outline export.
@@ -1707,9 +1737,30 @@ The multi-select type is ideal for traits, themes, categories, or any field wher
 - **Free entry** — Type a custom value and press Enter to add it even if it's not in the predefined list.
 - **Storage** — Values are saved as a YAML list in frontmatter (`universalFields`), making them queryable from Obsidian Bases and Dataview.
 
-Custom field data is stored in the entity's frontmatter under the `universalFields` key. For scenes, custom fields appear in the Inspector between the intensity slider and setup/payoff sections.
+### Linked folder-source entries
+
+Folder-sourced dropdowns and multi-select fields can optionally store selected entries as Obsidian wikilinks. Use them to link any entity to a note in another folder, such as a Character selecting its species, or one Codex entry selecting another.
+
+1. Open the existing Add/Edit Field modal for a universal field or custom-section field.
+2. Choose **Dropdown** or **Multi-select (tags)**.
+3. Enter a **Selectable notes folder (optional)** path containing the target Markdown entries.
+4. Enable **Link selected notes**.
+
+The folder can be entered manually or selected with the folder-open browse button. The picker lists the vault's folders and supports search. **Link selected notes** is shown only when the field type is `dropdown` or `multi-select` and a non-empty folder source is present. Selected values are saved as path-backed wikilinks, so Obsidian can open the target and its **Referenced by** panel can show the incoming relationship. The setting is opt-in; existing folder-source fields continue storing ordinary values until enabled.
+
+Existing plain-name values remain readable. If linked mode is later disabled, existing links are displayed as normal option names and are written back as plain values on the next save. Multi-select values are stored as separate wikilinks rather than one comma-containing link. If a selected note is not currently found, its configured folder path and name are still preserved as a wikilink target.
+
+Universal field data is stored in the entity's frontmatter under the `universalFields` key. A custom-section field is stored in the entity's `custom` map using the composite key `Section title :: Field name`. For scenes, custom fields appear in the Inspector between the intensity slider and setup/payoff sections.
 
 Custom sections on Characters, Locations, and Codex entries use the same basic field types. Fields inside those user-created sections can be edited in place, reordered with the chevrons, moved to another custom section with the move icon, and configured with a folder source for dropdown or multi-select choices.
+
+### Folder-linked references between entities
+
+1. Add a `Dropdown` or `Multi-select (tags)` field to the source entity. The source can be a Character, Location, World, or an entry in any enabled Codex category, including a custom category such as **Gods**.
+2. Set its folder source to the folder containing the target notes and enable **Link selected notes**.
+3. Open a target note. Its **Referenced by** panel lists the source. Use the link icon to add a link by choosing an eligible source and field, or the unlink icon beside a source to remove that target from its field.
+
+Relationships are directional: the selected source field stores the wikilink, and the target panel derives the incoming relationship. No reverse property is written to the target. For a two-way relationship, configure a corresponding linked field in the other direction. Series-level Codex entries work when their category is enabled and loaded in the active project.
 
 > **Per-project:** Custom sections, codex category definitions, enabled codex categories, and custom location types are stored per project in `System/custom-sections.json` — they do not carry over between unrelated writing projects. Universal field templates (the ones added via the **+** button on a section header) are also per-project, stored in `System/field-templates.json`.
 
@@ -1807,6 +1858,7 @@ Open **Settings → StoryLine** to configure:
 |---------|-------------|---------|
 | StoryLine Root | Root folder for all projects | `StoryLine` |
 | Default Status | Status for new scenes | `idea` |
+| Built-in status colors | Set colors for Idea, Outlined, Draft, Written, Revised, and Final; reset to the Scribe-compatible defaults | Scribe-compatible palette |
 | Auto-generate Sequence | Auto-number new scenes | On |
 | Default Target Word Count | Word count goal per scene | `800` |
 | Daily Word Goal | Daily writing target (rings + sparkline) | `1000` |
@@ -1819,6 +1871,9 @@ Open **Settings → StoryLine** to configure:
 | Color Scheme | Choose from 16 palettes (Catppuccin + Moods) or custom | `mocha` |
 | Tag Color Overrides | Per-tag color overrides shown as compact chips | — |
 | Show Word Counts | Display word counts on cards | On |
+| Tab Indent | Width used by `{s:i}` paragraphs; Small (1em), Medium (1.5em), Large (2em), Extra-large (3em), Half inch, or Custom (px) | `1.5em` |
+| Match Inline Spacer Width to Tab Indent | Use `tabIndent` for `{s:t}` markers | On |
+| Inline Spacer Width | Width used by `{s:t}` when not matched; same presets and Custom (px) option as Tab Indent | `1.5em` |
 | Compact Card View | Smaller cards with less detail | Off |
 | Formatting Toolbar | Show/hide the formatting toolbar in scene editors and Manuscript view | On |
 | Plot Hole Detection | Enable the Validator engine | On |
@@ -1977,7 +2032,7 @@ YourVault/
             Port Veyra.md
         Props/                    ← Example custom category
         Factions/                 ← Example custom category
-      System/                     ← Per-project settings (auto-managed)
+      System/                     ← Per-project settings and view data
         settings.json             ← Tag colors, aliases, overrides
         plotgrid.json             ← Plotgrid layout data
         board.json                ← Corkboard positions
@@ -1988,6 +2043,8 @@ YourVault/
       Scenes/
       ...
 ```
+
+`System/` stores project-specific settings and view state. Automatic saves do not recreate this folder if it is deleted; restore it from a backup or recreate it to resume saving that data.
 
 Existing projects with Characters and Locations at the top level (outside Codex/) continue to work — StoryLine detects the old layout automatically.
 

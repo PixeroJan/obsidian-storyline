@@ -1,9 +1,10 @@
 /* eslint-disable @typescript-eslint/no-misused-promises -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
 import { Modal, Setting, Notice, DropdownComponent, ToggleComponent } from 'obsidian';
 import { ExportService, ExportFormat, ExportRange, ExportScope } from '../services/ExportService';
+import { CodexExportService, type CodexExportSelection } from '../services/CodexExportService';
 import type SceneCardsPlugin from '../main';
 
-type ExportContent = ExportScope | 'scenes' | 'chapters';
+type ExportContent = ExportScope | 'scenes' | 'chapters' | 'codex';
 
 /**
  * Modal that lets the user pick format (MD / JSON / HTML) and scope
@@ -12,6 +13,7 @@ type ExportContent = ExportScope | 'scenes' | 'chapters';
 export class ExportModal extends Modal {
     private plugin: SceneCardsPlugin;
     private exportService: ExportService;
+    private codexExportService: CodexExportService;
 
     private format: ExportFormat = 'md';
     private exportScope: ExportScope = 'manuscript';
@@ -30,11 +32,18 @@ export class ExportModal extends Modal {
         super(plugin.app);
         this.plugin = plugin;
         this.exportService = new ExportService(plugin.app, plugin.sceneManager, plugin.characterManager, plugin.locationManager);
+        this.codexExportService = new CodexExportService(plugin);
+        const manualIndentWidths = plugin.getManualIndentWidths();
+        this.exportService.setManualIndentWidths(manualIndentWidths.paragraph, manualIndentWidths.inline);
         this.sceneSeparatorType = plugin.settings.exportSceneSeparatorType || 'blank';
         this.sceneSeparatorCustom = plugin.settings.exportSceneSeparatorCustom || '';
         // Pass DOCX settings to the export service
         if (plugin.settings.docxSettings) {
-            this.exportService.setDocxSettings(plugin.settings.docxSettings);
+            this.exportService.setDocxSettings({
+                ...plugin.settings.docxSettings,
+                manualFirstLineIndentWidth: manualIndentWidths.paragraph,
+                inlineIndentWidth: manualIndentWidths.inline,
+            });
         }
         // Pass PDF settings to the export service
         if (plugin.settings.pdfSettings) {
@@ -60,9 +69,18 @@ export class ExportModal extends Modal {
             text: `Project: ${project.title}`,
             cls: 'storyline-export-project-name',
         });
+        const codexCategories = this.codexExportService.getCategoryOptions();
+        const codexSelection: CodexExportSelection = {
+            characters: true,
+            worlds: true,
+            locations: true,
+            codex: codexCategories.map(category => category.id),
+        };
 
         // Scope selection
         let scopeDropdown: DropdownComponent | undefined;
+        let formatDropdown: DropdownComponent | undefined;
+        let zipOption: HTMLOptionElement | null = null;
         let renderManuscriptOptions: () => void = () => {};
         new Setting(contentEl)
             .setName('Content')
@@ -73,12 +91,25 @@ export class ExportModal extends Modal {
                 dd.addOption('chapters', 'Chapters');
                 dd.addOption('scenes', 'Scenes');
                 dd.addOption('outline', 'Outline (metadata, stats, table)');
+                dd.addOption('codex', 'Codex');
                 dd.setValue(this.exportContent);
                 dd.onChange(v => {
                     this.exportContent = v as ExportContent;
+                    const isCodex = v === 'codex';
+                    if (formatDropdown && zipOption) {
+                        if (isCodex) {
+                            zipOption.hidden = false;
+                            formatDropdown.setValue('codex-zip');
+                            formatDropdown.setDisabled(true);
+                        } else {
+                            formatDropdown.setDisabled(false);
+                            zipOption.hidden = true;
+                            formatDropdown.setValue(this.format);
+                        }
+                    }
                     if (v === 'scenes' || v === 'chapters') {
                         this.exportScope = 'manuscript';
-                    } else {
+                    } else if (!isCodex) {
                         this.exportScope = v as ExportScope;
                     }
                     renderManuscriptOptions();
@@ -89,15 +120,21 @@ export class ExportModal extends Modal {
         new Setting(contentEl)
             .setName('Format')
             .addDropdown(dd => {
+                formatDropdown = dd;
                 dd.addOption('md', 'Markdown (.md)');
                 dd.addOption('docx', 'Word (.docx)');
                 dd.addOption('pdf', 'PDF (.PDF)');
                 dd.addOption('html', 'HTML (.HTML)');
                 dd.addOption('csv', 'CSV (.CSV)');
                 dd.addOption('json', 'JSON (.JSON)');
+                dd.addOption('codex-zip', 'Zip archive (.zip)');
+                zipOption = dd.selectEl.querySelector('option[value="codex-zip"]');
+                if (zipOption) zipOption.hidden = true;
                 dd.setValue(this.format);
                 dd.onChange(v => {
+                    if (this.exportContent === 'codex') return;
                     this.format = v as ExportFormat;
+                    renderManuscriptOptions();
                     // Auto-switch to Manuscript when DOCX or PDF is selected
                     if ((v === 'docx' || v === 'pdf') && this.exportContent === 'outline') {
                         this.exportContent = 'manuscript';
@@ -117,6 +154,29 @@ export class ExportModal extends Modal {
 
         renderManuscriptOptions = () => {
             manuscriptOptions.empty();
+
+            if (this.exportContent === 'codex') {
+                new Setting(manuscriptOptions)
+                    .setName('Characters')
+                    .addToggle(toggle => toggle.setValue(codexSelection.characters).onChange(value => { codexSelection.characters = value; }));
+                new Setting(manuscriptOptions)
+                    .setName('Worlds')
+                    .addToggle(toggle => toggle.setValue(codexSelection.worlds).onChange(value => { codexSelection.worlds = value; }));
+                new Setting(manuscriptOptions)
+                    .setName('Locations')
+                    .addToggle(toggle => toggle.setValue(codexSelection.locations).onChange(value => { codexSelection.locations = value; }));
+                if (codexCategories.length) manuscriptOptions.createEl('h3', { text: 'Codex categories' });
+                for (const category of codexCategories) {
+                    new Setting(manuscriptOptions)
+                        .setName(category.label)
+                        .addToggle(toggle => toggle.setValue(codexSelection.codex.includes(category.id)).onChange(value => {
+                            codexSelection.codex = value
+                                ? Array.from(new Set([...codexSelection.codex, category.id]))
+                                : codexSelection.codex.filter(id => id !== category.id);
+                        }));
+                }
+                return;
+            }
 
             if (this.exportContent === 'scenes' || this.exportContent === 'chapters') {
                 new Setting(manuscriptOptions)
@@ -216,29 +276,37 @@ export class ExportModal extends Modal {
         const exportBtn = actions.createEl('button', { text: 'Export', cls: 'mod-cta' });
         exportBtn.setAttr('type', 'button');
         exportBtn.addEventListener('click', async () => {
-            const exportRange = this.exportContent === 'scenes' || this.exportContent === 'chapters'
+            const exportRange = this.exportContent !== 'codex' && (this.exportContent === 'scenes' || this.exportContent === 'chapters')
                 ? this.parseExportRange(this.exportRangeText)
                 : undefined;
-            if ((this.exportContent === 'scenes' || this.exportContent === 'chapters') && !exportRange) {
+            if (this.exportContent !== 'codex' && (this.exportContent === 'scenes' || this.exportContent === 'chapters') && !exportRange) {
                 const valueLabel = this.exportContent === 'scenes' ? 'scene' : 'chapter';
                 new Notice(`Enter ${valueLabel} numbers like 1-4, 6, 8.`);
+                return;
+            }
+            if (this.exportContent === 'codex' && !codexSelection.characters && !codexSelection.worlds && !codexSelection.locations && codexSelection.codex.length === 0) {
+                new Notice('Select at least one Codex group to export.');
                 return;
             }
             exportBtn.disabled = true;
             exportBtn.textContent = 'Exporting…';
             try {
-                this.exportService.setExportOptions({
-                    includeSceneTitles: this.includeSceneTitles,
-                    numberScenesOnExport: this.numberScenesOnExport,
-                    includeCorkboardNotes: this.includeCorkboardNotes,
-                    includeInactiveScenes: this.includeInactiveScenes,
-                });
-                this.exportService.setSeparatorSettings(
-                    this.sceneSeparatorType,
-                    this.sceneSeparatorCustom
-                );
-                this.exportService.setExportRange(exportRange);
-                await this.exportService.export(this.format, this.exportScope);
+                if (this.exportContent === 'codex') {
+                    await this.codexExportService.export(codexSelection);
+                } else {
+                    this.exportService.setExportOptions({
+                        includeSceneTitles: this.includeSceneTitles,
+                        numberScenesOnExport: this.numberScenesOnExport,
+                        includeCorkboardNotes: this.includeCorkboardNotes,
+                        includeInactiveScenes: this.includeInactiveScenes,
+                    });
+                    this.exportService.setSeparatorSettings(
+                        this.sceneSeparatorType,
+                        this.sceneSeparatorCustom
+                    );
+                    this.exportService.setExportRange(exportRange ?? undefined);
+                    await this.exportService.export(this.format, this.exportScope);
+                }
                 this.close();
             } catch (err) {
                 new Notice('Export failed: ' + String(err));

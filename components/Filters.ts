@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-floating-promises -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
+/* eslint-disable @typescript-eslint/no-floating-promises -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
 import { Setting, Notice } from 'obsidian';
 import * as obsidian from 'obsidian';
 import { SceneManager } from '../services/SceneManager';
@@ -12,9 +12,9 @@ type FocusModeCallback = (active: boolean) => void;
 export function cloneSceneFilter(filter?: SceneFilter): SceneFilter {
     if (!filter) return {};
     try {
-        const cloned: unknown = JSON.parse(JSON.stringify(filter));
+        const cloned = JSON.parse(JSON.stringify(filter)) as SceneFilter;
         return cloned && typeof cloned === 'object' && !Array.isArray(cloned)
-            ? cloned as SceneFilter
+            ? cloned
             : {};
     } catch {
         return {};
@@ -74,9 +74,30 @@ export class FiltersComponent {
             }
         });
         searchInput.value = this.currentFilter.searchText ?? '';
-        searchInput.addEventListener('input', () => {
-            this.currentFilter.searchText = searchInput.value || undefined;
+        let isComposing = false;
+        const applySearch = () => {
+            const searchText = searchInput.value || undefined;
+            if (searchText === this.currentFilter.searchText) return;
+            this.currentFilter.searchText = searchText;
             this.emitChange();
+        };
+        searchInput.addEventListener('compositionstart', () => { isComposing = true; });
+        searchInput.addEventListener('compositionend', () => {
+            isComposing = false;
+            applySearch();
+        });
+        searchInput.addEventListener('input', (event: UIEvent) => {
+            if (event.instanceOf(InputEvent) && event.isComposing) {
+                isComposing = true;
+                return;
+            }
+            isComposing = false;
+            applySearch();
+        });
+        searchInput.addEventListener('blur', () => {
+            if (!isComposing) return;
+            isComposing = false;
+            applySearch();
         });
 
         // Sort dropdown
@@ -500,7 +521,7 @@ export class FiltersComponent {
 
     private emitChange(): void {
         const toggleBtn = this.container.querySelector('.story-line-filter-toggle');
-        if (toggleBtn) this.updateFilterToggle(toggleBtn);
+        if (toggleBtn instanceof HTMLElement) this.updateFilterToggle(toggleBtn);
         this.onChange(this.currentFilter, this.currentSort);
     }
 
@@ -522,4 +543,4 @@ export class FiltersComponent {
         return this.currentSort;
     }
 }
-/* eslint-enable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-floating-promises -- end of file-wide suppression block opened at line 1 */
+/* eslint-enable @typescript-eslint/no-floating-promises -- end of file-wide suppression block opened at line 1 */

@@ -2,6 +2,7 @@
 import { setIcon } from 'obsidian';
 import { EditorView } from '@codemirror/view';
 import { undo, redo } from '@codemirror/commands';
+import { insertInlineSpacer, setParagraphIndent } from '../services/ManualIndentExtension';
 
 /**
  * Shared formatting toolbar used in both ManuscriptView (embedded editors)
@@ -66,6 +67,20 @@ export function buildFormattingToolbar(
     btn('highlighter', 'Highlight', () => wrapSelection(getCm(), '==', '=='));
     sep();
 
+    btn('indent-increase', 'Indent First Line', () => {
+        const cm = getCm();
+        if (cm) setParagraphIndent(cm, 'indent');
+    });
+    btn('indent-decrease', 'No First-Line Indent', () => {
+        const cm = getCm();
+        if (cm) setParagraphIndent(cm, 'no-indent');
+    });
+    btn('move-horizontal', 'Insert Inline Spacer', () => {
+        const cm = getCm();
+        if (cm) insertInlineSpacer(cm);
+    });
+    sep();
+
     // ── Lists dropdown ──
     const lWrap = el.createDiv('sl-fmt-submenu');
     const lTrigger = lWrap.createDiv({ cls: 'sl-fmt-btn sl-fmt-has-sub', attr: { 'aria-label': 'Lists', title: 'Lists' } });
@@ -84,11 +99,11 @@ export function buildFormattingToolbar(
     setIcon(lBullet, 'list');
     lBullet.addEventListener('mousedown', (e) => { e.preventDefault(); toggleLinePrefix(getCm(), '- '); });
 
-    const lOutdent = lPanel.createDiv({ cls: 'sl-fmt-btn', attr: { 'aria-label': 'Outdent', title: 'Outdent' } });
+    const lOutdent = lPanel.createDiv({ cls: 'sl-fmt-btn', attr: { 'aria-label': 'Outdent list item', title: 'Outdent list item' } });
     setIcon(lOutdent, 'indent-decrease');
     lOutdent.addEventListener('mousedown', (e) => { e.preventDefault(); outdentLines(getCm()); });
 
-    const lIndent = lPanel.createDiv({ cls: 'sl-fmt-btn', attr: { 'aria-label': 'Indent', title: 'Indent' } });
+    const lIndent = lPanel.createDiv({ cls: 'sl-fmt-btn', attr: { 'aria-label': 'Indent list item', title: 'Indent list item' } });
     setIcon(lIndent, 'indent-increase');
     lIndent.addEventListener('mousedown', (e) => { e.preventDefault(); indentLines(getCm()); });
 }
@@ -204,7 +219,9 @@ function indentLines(cm: EditorView | null): void {
     const changes: { from: number; to: number; insert: string }[] = [];
     for (let i = startLine.number; i <= endLine.number; i++) {
         const line = cm.state.doc.line(i);
-        changes.push({ from: line.from, to: line.from, insert: '\t' });
+        if (/^\s*(?:[-+*]|\d+[.)])\s/.test(line.text)) {
+            changes.push({ from: line.from, to: line.from, insert: '  ' });
+        }
     }
     cm.dispatch({ changes });
 }
@@ -217,12 +234,8 @@ function outdentLines(cm: EditorView | null): void {
     const changes: { from: number; to: number; insert: string }[] = [];
     for (let i = startLine.number; i <= endLine.number; i++) {
         const line = cm.state.doc.line(i);
-        if (line.text.startsWith('\t')) {
-            changes.push({ from: line.from, to: line.from + 1, insert: '' });
-        } else {
-            const m = line.text.match(/^ {1,4}/);
-            if (m) changes.push({ from: line.from, to: line.from + m[0].length, insert: '' });
-        }
+        const match = line.text.match(/^( {1,2})\s*(?:[-+*]|\d+[.)])\s/);
+        if (match) changes.push({ from: line.from, to: line.from + match[1].length, insert: '' });
     }
     if (changes.length) cm.dispatch({ changes });
 }
