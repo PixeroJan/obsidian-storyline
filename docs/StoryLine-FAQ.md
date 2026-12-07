@@ -30,7 +30,7 @@ If you find yourself with many changes in the Manuscript you aren't ready to Exp
 
 Bulk search and replace across many files introduces the potiential for errors. Do at your own risk. The search bar in Manuscript is for finding scenes with in the manuscript displayed.
 
-## How to Import existing notes into StoryLine? I have single page reports in Microsoft Word or Markdown that represent multiple parts, chapters, and sections.
+### How to Import existing notes into StoryLine? I have single page reports in Microsoft Word or Markdown that represent multiple parts, chapters, and sections.
 
 If you have a long form note, such as an export from another writing tool. Or a Pandoc formatted story. Then create a new scene to paste the contents of that story. 
 
@@ -54,8 +54,8 @@ StoryLine already supports exactly this kind of deep nesting. Locations have unl
 
 StoryLine has two related concepts:
 
-- Worlds. top-level containers (globe icon). Think of these as your biggest grouping.
-- Locations. specific places that can belong to a world and/or have a parent location. 
+- **Worlds.** top-level containers (globe icon). Think of these as your biggest grouping.
+- **Locations.** specific places that can belong to a world and/or have a parent location. 
 
 
 Locations can nest as deep as you want.
@@ -91,7 +91,11 @@ The Parent dropdown shows the full ancestry (e.g. The Galaxy > Outer Ring > Sol 
 
 ### Why isn't this documentation in a StoryLine Manuscript?
 
-These documents are in the very early note-taking stage. They are a collection of questions, migration, and publishing tips. StoryLine is meant to be easy to use, so many pages of documentation may not be required.
+These documents are in the very early note-taking stage. They are a collection of questions, migration, and publishing tips. 
+
+StoryLine is meant to be easy to use, so book sized documentation may not be required. These guides are meant to be quick reference.
+
+If you have specific questions not answered here, post them at https://github.com/PixeroJan/obsidian-storyline/discussions/
 
 ### Does anyone have a video that walks you through actually starting a book?
 
@@ -108,3 +112,22 @@ Think of the Kanban as a way to organize index cards that represent chapters.  T
 
 I'm working on guides around Migrating to StoryLine. The how is like writing any other book, except StoryLine brings it into one place.
 
+### What is the *Linking & Matching* function? What is *Entity Relationship* and does it function like the *Relationship* field in character entries? Some of the terminology is unclear. 
+
+
+StoryLine has a few different kinds of links, and the names can make them sound more similar than they are.
+
+**Linking & Matching** doesn’t create links between entries. It controls how the Link Scanner recognizes names and aliases in text. For Codex entries, you can set aliases, a type badge, case sensitivity, and terms to exclude from automatic matching.
+
+For explicit links between a band and its members, you have two options:
+
+- **Entity Relationships** are best when you want to describe the relationship itself. In a character profile, use **Entity Relationships** (below **Relationships**) to add a link to a Band entry. In a Band’s Codex entry, its Relationships editor can link to Characters or other Codex entries. Add a type such as “member of” and enable Two-way relationship if you want the reverse relationship created too. You can also give the reverse link a label such as “has member.” Character-to-character links stay in the character’s regular Relationships section.
+- **Linked** fields are useful when you want a list such as **Band Members**. Edit or create the field as a *Dropdown* or *Multi-select* (tags), set its folder source to the folder containing the notes you want to choose, and enable Link selected notes. For a Band’s **Band Members** field, the folder source would be the Characters folder. These links are directional: to create a corresponding field in the other direction, add a linked field to the Character that uses the Bands folder.
+
+The *Referenced by* panel is a backlinks-style list of incoming references. It can show links from linked fields, as well as references found in text. Clicking an item there should open the source entry so you can see where the reference comes from. It’s separate from typed Entity Relationships.
+
+For **Locations**, the control is a multi-select list, not a tag field. On Windows or Linux, hold *Ctrl* while clicking to select or deselect multiple locations; on macOS, hold *Command*. All locations remain in the list because it’s the chooser, not a list filtered down to only connected locations. The same applies to Connected Locations on a Location entry.
+
+**Map Notes** is one notes field for that Location entry; it doesn’t change based on which connected location you select. For example, put notes about Paris on Paris’s own Location entry. The tags shown in the older image appear to be from an earlier version of the interface; location links are now chosen from the entity list.
+
+Finally, *Relationship history (optional)* can’t currently be hidden independently. You can collapse the whole Relationships section, but that also hides its character-to-character relation fields. The separate *Entity Relationships* section is outside it.
