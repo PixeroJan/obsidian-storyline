@@ -40,3 +40,10 @@ All regular Markdown gets rendered in previews. LaTeX and Mermaid doesn't previe
 - Do not rename files outside the Obsidian Storyline plugin. Obsidian doesn't always update links, especially not those in `.json` or control files.
 - When using wikilink references, use them primarily in notes rather than the body of your manuscript. Wikilinks in your manuscript will not render into a meaningful link.
   - If you need a URL link, use Markdown `[text](https://domain.tld/)` to render into clickable link in export.
+- When doing bulk search and replace of text, best practice is to modify one scene at a time, or make change in Obisidan to avoid damaging YAML front matter.
+  - StoryLine uses the front matter to reference to payoff and supporting notes. Changing of a filename outside of Obsidian or StoryLine may cause a file to become unlinked.
+
+- If you use sections with specific `#` Markdown, then when you Export project deselect "Include scene titles". 
+  - You'll get a cleaner export, more control over part, chapter, and second titles, while still using short titles for scenes.
+
+
