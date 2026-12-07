@@ -93,3 +93,18 @@ The Parent dropdown shows the full ancestry (e.g. The Galaxy > Outer Ring > Sol 
 
 These documents are in the very early note-taking stage. They are a collection of questions, migration, and publishing tips. StoryLine is meant to be easy to use, so many pages of documentation may not be required.
 
+### Does anyone have a video that walks you through actually starting a book?
+
+
+If you are starting from scratch, start with scenes. They represent parts and chapters of your book. The idea of your book unfolds in the storyboard.
+
+Scenes are your building blocks. 
+
+If you've already been writing, organize notes into an outline while building scenes -- cut-and-paste in your existing materials.
+
+the Kanban view gives you more detailed structure. Clicking on a card lets you enter meta data, including a synompsis, linking between scenes, and characters included.
+
+Think of the Kanban as a way to organize index cards that represent chapters.  The acts are like those in a play. 
+
+I'm working on guides around Migrating to StoryLine. The how is like writing any other book, except StoryLine brings it into one place.
+
