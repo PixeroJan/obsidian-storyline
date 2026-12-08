@@ -521,7 +521,7 @@ export class FiltersComponent {
 
     private emitChange(): void {
         const toggleBtn = this.container.querySelector('.story-line-filter-toggle');
-        if (toggleBtn instanceof HTMLElement) this.updateFilterToggle(toggleBtn);
+        if (toggleBtn?.instanceOf(HTMLElement)) this.updateFilterToggle(toggleBtn);
         this.onChange(this.currentFilter, this.currentSort);
     }
 

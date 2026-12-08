@@ -1178,8 +1178,9 @@ ${imageRels}</Relationships>`;
         result = result.replace(/<sub>([^<]+?)<\/sub>/g, '|||SUB|||$1|||/SUB|||');
         result = result.replace(/<code>([^<]+?)<\/code>/g, '|||CODE|||$1|||/CODE|||');
 
-        // Footnote references
+        // Ordinary footnote references; Scribe comment references are excluded below.
         result = result.replace(/\[\^([^\]]+)\]/g, (_match, footnoteLabel) => {
+            if (footnoteLabel.startsWith('slc-')) return '';
             if (!this.usedFootnotes.includes(footnoteLabel)) {
                 this.usedFootnotes.push(footnoteLabel);
             }

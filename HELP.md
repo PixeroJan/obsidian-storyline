@@ -636,13 +636,18 @@ Click any scene card to open the **Inspector Panel** on the right side. It provi
 - **Time & Order** — story date, story time, chronological order, timeline mode, and timeline strand (see [Reading Order vs Chronological Order](#reading-order-vs-chronological-order) and [Timeline Modes](#timeline-modes)).
 - **Open scene** — click to open the full Markdown file in reading view (frontmatter stays hidden).
 
-### Inline Comments
+### Comments
 
 Comments stay in the scene text and are compatible with Scribe.
 
-- **Add a point comment** — open the **Comments** tab in the Scene Details sidebar and click **Add comment**. The comment is placed at the end of the scene.
-- **Comment on selected text** — select text in a scene editor, right-click, then choose **Insert → Insert comment**. With no text selected, the comment is placed at the cursor as a vertical line marker.
+- **Add a point comment** — open the **Comments** tab in the Scene Details sidebar and click **Add comment**. Choose **Comments** for HTML or **Markdown comments** for Scribe-compatible Markdown; the comment is placed at the end of the scene.
+- **Comment on selected text** — select text in a scene editor and right-click. Choose **Insert comment** for HTML or **Insert Markdown comment** for Markdown. The composer lets you switch formats; with no text selected, the comment is placed at the cursor as a point marker.
 - **Navigate between text and comments** — click highlighted text or a point marker to open the Comments tab and select its entry. Click a comment in the sidebar to scroll the scene editor to its marker.
+
+### Footnotes
+
+- **Insert a footnote** — right-click in a scene editor and choose **Insert footnote**. The reference is placed after the selection or at the cursor; its definition is added at the end of the document.
+- **Insert an inline footnote** — choose **Insert inline footnote** to add an Obsidian-style `^[footnote text]` at the selection or cursor.
 
 ---
 

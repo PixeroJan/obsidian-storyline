@@ -137,22 +137,25 @@ export class SeriesManager {
      * Create a new series from the currently active project.
      *
      * Steps:
-     * 1. Create series folder (parent-level) inside StoryLine root
+    * 1. Create the series folder inside the selected parent folder
      * 2. Move the current book project folder into the series folder
      * 3. Move the book's codex to the shared series codex folder
      * 4. Write series.json
      * 5. Update the project's seriesId
      */
-    async createSeriesFromProject(seriesName: string): Promise<string> {
+    async createSeriesFromProject(
+        seriesName: string,
+        parentFolder = this.plugin.settings.storyLineRoot,
+        options: { skipLinkSettings?: boolean } = {},
+    ): Promise<string> {
         // Pre-flight: check Obsidian link settings
-        this.checkLinkSettings();
+        if (!options.skipLinkSettings) this.checkLinkSettings();
 
         const project = this.plugin.sceneManager.activeProject;
         if (!project) throw new Error('No active project');
 
         const safeName = seriesName.replace(/[\\/:*?"<>|]/g, '-');
-        const root = this.plugin.settings.storyLineRoot;
-        const seriesFolder = normalizePath(`${root}/${safeName}`);
+        const seriesFolder = normalizePath(`${parentFolder}/${safeName}`);
         const adapter = this.app.vault.adapter;
 
         // Determine current book base folder
@@ -252,8 +255,11 @@ export class SeriesManager {
      * 3. Update series.json bookOrder
      * 4. Set seriesId on the project
      */
-    async addProjectToSeries(seriesFolder: string): Promise<void> {
-        this.checkLinkSettings();
+    async addProjectToSeries(
+        seriesFolder: string,
+        options: { skipLinkSettings?: boolean } = {},
+    ): Promise<void> {
+        if (!options.skipLinkSettings) this.checkLinkSettings();
 
         const project = this.plugin.sceneManager.activeProject;
         if (!project) throw new Error('No active project');
@@ -388,17 +394,26 @@ export class SeriesManager {
     // ── Scan for series folders ────────────────────────
 
     /**
-     * Scan the StoryLine root for series folders (folders containing series.json).
+    * Find series folders in the StoryLine root and locations of known series books.
      */
     async discoverSeries(): Promise<Array<{ folder: string; meta: SeriesMetadata }>> {
         const root = this.plugin.settings.storyLineRoot;
         const adapter = this.app.vault.adapter;
-        if (!await adapter.exists(root)) return [];
+        const folders = new Set<string>();
+        if (await adapter.exists(root)) {
+            const listing = await adapter.list(root);
+            listing.folders.forEach(folder => folders.add(normalizePath(folder)));
+        }
+        for (const project of this.plugin.sceneManager.getProjects()) {
+            if (!project.seriesId && !project.seriesUuid) continue;
+            const baseFolder = deriveProjectFoldersFromFilePath(project.filePath).baseFolder;
+            const separator = baseFolder.lastIndexOf('/');
+            if (separator > 0) folders.add(normalizePath(baseFolder.substring(0, separator)));
+        }
 
-        const listing = await adapter.list(root);
         const results: Array<{ folder: string; meta: SeriesMetadata }> = [];
 
-        for (const folder of listing.folders) {
+        for (const folder of folders) {
             const meta = await this.loadSeriesMetadata(folder);
             if (meta) {
                 results.push({ folder, meta });

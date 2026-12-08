@@ -54,7 +54,7 @@ import { QuickAddModal } from './components/QuickAddModal';
 import { SceneFilenameSyncModal } from './components/SceneFilenameSyncModal';
 import { ExportModal } from './components/ExportModal';
 import { CodexExportModal } from './components/CodexExportModal';
-import { CommentComposerModal, createScribeCommentMarkup, findCommentSourceOffset } from './components/CommentsPanel';
+import { CommentComposerModal, createHtmlCommentMarkup, createMarkdownCommentMarkup, findCommentSourceOffset } from './components/CommentsPanel';
 import { createCommentEditorExtension } from './services/CommentEditorExtension';
 import { WritingTracker } from './services/WritingTracker';
 import { SnapshotManager } from './services/SnapshotManager';
@@ -940,20 +940,101 @@ export default class SceneCardsPlugin extends Plugin {
                 const selectionStart = editor.getCursor('from');
                 const selectionEnd = editor.getCursor('to');
                 const cursor = editor.getCursor();
+                const openCommentComposer = (initialFormat: 'html' | 'markdown' = 'html'): void => {
+                    new CommentComposerModal(this.app, (value) => {
+                        if (value.format === 'html') {
+                            editor.replaceRange(
+                                createHtmlCommentMarkup(value.comment, value.author, selectedText),
+                                selectionStart,
+                                selectedText ? selectionEnd : cursor,
+                            );
+                            return;
+                        }
+
+                        const markup = createMarkdownCommentMarkup(value.comment, value.author, selectedText);
+                        editor.replaceRange(markup.reference, selectionStart, selectedText ? selectionEnd : cursor);
+                        const documentText = editor.getValue();
+                        const lastLine = editor.lastLine();
+                        const documentEnd = { line: lastLine, ch: editor.getLine(lastLine).length };
+                        const definitionSeparator = documentText.endsWith('\n\n')
+                            ? ''
+                            : documentText.endsWith('\n') ? '\n' : '\n\n';
+                        editor.replaceRange(`${definitionSeparator}${markup.definition}`, documentEnd);
+                    }, initialFormat).open();
+                };
+                const openFootnoteComposer = (inline: boolean): void => {
+                    const modal = new Modal(this.app);
+                    modal.titleEl.setText(inline ? 'Insert inline footnote' : 'Insert footnote');
+                    const field = modal.contentEl.createDiv('sl-comment-edit-field');
+                    field.createEl('label', { text: 'Footnote text' });
+                    const input = field.createEl('textarea', { attr: { rows: '4' } });
+                    input.setAttr('placeholder', 'Write a footnote');
+                    const actions = modal.contentEl.createDiv('sl-comment-composer-actions');
+                    const cancel = actions.createEl('button', { text: 'Cancel' });
+                    cancel.addEventListener('click', () => modal.close());
+                    const insert = actions.createEl('button', { cls: 'mod-cta', text: 'Insert' });
+                    insert.addEventListener('click', () => {
+                        const footnoteText = input.value.trim();
+                        if (!footnoteText) {
+                            input.focus();
+                            return;
+                        }
+
+                        const insertAt = selectedText ? selectionEnd : cursor;
+                        if (inline) {
+                            const escapedText = footnoteText
+                                .replace(/\r\n|\r|\n/g, ' ')
+                                .replace(/\\/g, '\\\\')
+                                .replace(/\]/g, '\\]');
+                            editor.replaceRange(`^[${escapedText}]`, insertAt);
+                            modal.close();
+                            return;
+                        }
+
+                        const timestamp = Date.now().toString(36);
+                        let label = `fn-${timestamp}`;
+                        let suffix = 1;
+                        let documentText = editor.getValue();
+                        while (documentText.includes(`[^${label}]`)) {
+                            label = `fn-${timestamp}-${suffix++}`;
+                        }
+                        editor.replaceRange(`[^${label}]`, insertAt);
+                        documentText = editor.getValue();
+                        const lastLine = editor.lastLine();
+                        const documentEnd = { line: lastLine, ch: editor.getLine(lastLine).length };
+                        const separator = documentText.endsWith('\n\n')
+                            ? ''
+                            : documentText.endsWith('\n') ? '\n' : '\n\n';
+                        const definition = footnoteText.replace(/\r\n|\r|\n/g, '\n    ');
+                        editor.replaceRange(`${separator}[^${label}]: ${definition}`, documentEnd);
+                        modal.close();
+                    });
+                    modal.open();
+                    input.focus();
+                };
                 menu.addItem((item) => {
                     item.setTitle('Insert comment')
                         .setIcon('message-square')
                         .setSection('insert')
-                        .onClick(() => {
-                            new CommentComposerModal(this.app, ({ comment, author }) => {
-                                const markup = createScribeCommentMarkup(comment, author, selectedText);
-                                if (selectedText) {
-                                    editor.replaceRange(markup, selectionStart, selectionEnd);
-                                } else {
-                                    editor.replaceRange(markup, cursor);
-                                }
-                            }).open();
-                        });
+                        .onClick(() => openCommentComposer());
+                });
+                menu.addItem((item) => {
+                    item.setTitle('Insert Markdown comment')
+                        .setIcon('message-square')
+                        .setSection('insert')
+                        .onClick(() => openCommentComposer('markdown'));
+                });
+                menu.addItem((item) => {
+                    item.setTitle('Insert footnote')
+                        .setIcon('list-ordered')
+                        .setSection('insert')
+                        .onClick(() => openFootnoteComposer(false));
+                });
+                menu.addItem((item) => {
+                    item.setTitle('Insert inline footnote')
+                        .setIcon('superscript')
+                        .setSection('insert')
+                        .onClick(() => openFootnoteComposer(true));
                 });
             })
         );
@@ -3490,13 +3571,19 @@ export default class SceneCardsPlugin extends Plugin {
      * Open a modal to create a new StoryLine project
      */
     async openNewProjectModal(): Promise<StoryLineProject | null> {
+        const existingSeries = await this.seriesManager.discoverSeries();
         return new Promise<StoryLineProject | null>((resolve) => {
             const modal = new Modal(this.app);
             modal.titleEl.setText('New StoryLine project');
             let title = '';
             let customFolder = '';
             let createAsSeries = false;
+            let addToExistingSeries = false;
             let seriesName = '';
+            let selectedSeriesFolder = existingSeries[0]?.folder ?? '';
+            let createAsSeriesToggle: ToggleComponent | null = null;
+            let addExistingSeriesToggle: ToggleComponent | null = null;
+            let existingSeriesSelect: Setting;
 
             // Series toggle at the top
             const seriesNameSetting = new Setting(modal.contentEl)
@@ -3512,12 +3599,49 @@ export default class SceneCardsPlugin extends Plugin {
                 .setName('Create as series')
                 .setDesc('Wrap this book in a series folder with a shared Codex.')
                 .addToggle((toggle: ToggleComponent) => {
+                    createAsSeriesToggle = toggle;
                     toggle.setValue(false);
                     toggle.onChange((v: boolean) => {
                         createAsSeries = v;
+                        if (v) {
+                            addToExistingSeries = false;
+                            addExistingSeriesToggle?.setValue(false);
+                        }
                         seriesNameSetting.settingEl.setCssStyles({ display: v ? '' : 'none' });
+                        existingSeriesSelect.settingEl.setCssStyles({ display: addToExistingSeries ? '' : 'none' });
                     });
                 });
+
+            new Setting(modal.contentEl)
+                .setName('Add to existing series')
+                .setDesc(existingSeries.length > 0
+                    ? 'Create this book inside a series and share its Codex.'
+                    : 'Create a series first to add another book.')
+                .addToggle((toggle: ToggleComponent) => {
+                    addExistingSeriesToggle = toggle;
+                    toggle.setValue(false);
+                    toggle.setDisabled(existingSeries.length === 0);
+                    toggle.onChange((v: boolean) => {
+                        addToExistingSeries = v;
+                        if (v) {
+                            createAsSeries = false;
+                            createAsSeriesToggle?.setValue(false);
+                        }
+                        seriesNameSetting.settingEl.setCssStyles({ display: createAsSeries ? '' : 'none' });
+                        existingSeriesSelect.settingEl.setCssStyles({ display: v ? '' : 'none' });
+                    });
+                });
+
+            existingSeriesSelect = new Setting(modal.contentEl)
+                .setName('Series')
+                .addDropdown((dropdown) => {
+                    for (const series of existingSeries) {
+                        dropdown.addOption(series.folder, series.meta.name);
+                    }
+                    if (selectedSeriesFolder) dropdown.setValue(selectedSeriesFolder);
+                    dropdown.onChange((value) => (selectedSeriesFolder = value));
+                });
+            existingSeriesSelect.settingEl.setCssStyles({ display: 'none' });
 
             // Book title
             new Setting(modal.contentEl)
@@ -3544,8 +3668,19 @@ export default class SceneCardsPlugin extends Plugin {
                             new Notice('Please enter a series name.');
                             return;
                         }
+                        if (addToExistingSeries && !selectedSeriesFolder) {
+                            new Notice('Please select a series.');
+                            return;
+                        }
                         const safeTitle = title.trim().replace(/[\\/:*?"<>|]/g, '-');
                         const safeSeriesName = seriesName.trim().replace(/[\\/:*?"<>|]/g, '-');
+                        if (addToExistingSeries) {
+                            const seriesFolderName = selectedSeriesFolder.split('/').pop() ?? '';
+                            if (safeTitle.toLowerCase() === seriesFolderName.toLowerCase()) {
+                                new Notice('The book title must differ from the series folder name.');
+                                return;
+                            }
+                        }
                         if (createAsSeries && safeTitle.toLowerCase() === safeSeriesName.toLowerCase()) {
                             new Notice(
                                 `Series name "${seriesName.trim()}" must differ from the book title. ` +
@@ -3555,13 +3690,21 @@ export default class SceneCardsPlugin extends Plugin {
                         }
                         try {
                             const basePath = createAsSeries
-                                ? normalizePath(`${this.settings.storyLineRoot}/${safeSeriesName}`)
-                                : customFolder || undefined;
+                                ? normalizePath(`${customFolder || this.settings.storyLineRoot}/${safeSeriesName}`)
+                                : addToExistingSeries
+                                    ? selectedSeriesFolder
+                                    : customFolder || undefined;
                             const project = await this.sceneManager.createProject(title.trim(), '', basePath);
                             await this.sceneManager.setActiveProject(project);
 
                             if (createAsSeries) {
-                                await this.seriesManager.createSeriesFromProject(seriesName.trim());
+                                await this.seriesManager.createSeriesFromProject(
+                                    seriesName.trim(),
+                                    customFolder || this.settings.storyLineRoot,
+                                    { skipLinkSettings: true },
+                                );
+                            } else if (addToExistingSeries) {
+                                await this.seriesManager.addProjectToSeries(selectedSeriesFolder, { skipLinkSettings: true });
                             }
 
                             this.refreshOpenViews();

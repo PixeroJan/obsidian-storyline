@@ -44,9 +44,19 @@ class PointCommentWidget extends WidgetType {
 
 function buildCommentDecorations(view: EditorView): DecorationSet {
     const decorations: ReturnType<typeof Decoration.range>[] = [];
+    const hiddenDefinitions = new Set<string>();
     const source = view.state.doc.toString();
 
     for (const fragment of scanCommentFragments(source)) {
+        if (fragment.format === 'markdown'
+            && fragment.definitionStart !== undefined
+            && fragment.definitionEnd !== undefined) {
+            const key = `${fragment.definitionStart}:${fragment.definitionEnd}`;
+            if (!hiddenDefinitions.has(key)) {
+                decorations.push(Decoration.replace({}).range(fragment.definitionStart, fragment.definitionEnd));
+                hiddenDefinitions.add(key);
+            }
+        }
         if (fragment.kind === 'point') {
             decorations.push(Decoration.replace({
                 widget: new PointCommentWidget(fragment.id, fragment.comment, fragment.author),

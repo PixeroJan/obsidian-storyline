@@ -229,10 +229,9 @@ export function createManualIndentExtension(getWidths: () => ManualIndentWidths)
 }
 
 export function renderManualIndentPreview(root: HTMLElement, widths: ManualIndentWidths): void {
-    const paragraphNodes: unknown = root.querySelectorAll('p');
-    if (!(paragraphNodes instanceof NodeList)) return;
+    const paragraphNodes = root.querySelectorAll('p') as NodeListOf<Element>;
     for (const candidate of Array.from(paragraphNodes)) {
-        if (!(candidate instanceof HTMLParagraphElement)) continue;
+        if (!candidate.instanceOf(HTMLParagraphElement)) continue;
         const paragraph = candidate;
         if (paragraph.closest('blockquote, li, pre, code, .math, .math-inline, .math-block')) continue;
         const textNodes = collectEligibleTextNodes(paragraph);

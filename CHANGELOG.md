@@ -6,6 +6,19 @@ If StoryLine helps your writing, please consider buying me a coffee. Donations k
 
 [![Donate with PayPal](https://www.paypalobjects.com/en_US/i/btn/btn_donate_LG.gif)](https://www.paypal.com/donate?hosted_button_id=A2N2LE7EUBL3A)
 
+## Version 1.11.19
+
+### Bug Fixes
+
+- **Series locations** *(#350)* - Honor the selected Location when creating a series.
+
+### Improvements
+
+- **Books in existing series** *(#352)* - Create a new book directly inside a selected series.
+- **Scribe Markdown comments** - Read, create, edit, resolve, and delete `slc-` comments as comments, separate from standard Markdown footnotes and HTML comments.
+- **Scribe footnote actions** - Add Scribe's **Insert footnote** (`[^fn-<id>]` with a definition) and **Insert inline footnote** (`^[text]`) editor actions.
+- **Theme-aware comment highlights** - Use Obsidian's highlight color with light- and dark-theme fallbacks.
+
 ## Version 1.11.18
 
 ### Bug Fixes

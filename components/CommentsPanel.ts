@@ -19,6 +19,7 @@ interface AttributeSpan {
 
 export interface CommentFragment {
     id: string;
+    format: 'html' | 'markdown';
     kind: 'range' | 'point';
     comment: string;
     author: string;
@@ -28,6 +29,15 @@ export interface CommentFragment {
     openEnd: number;
     closeStart: number;
     closeEnd: number;
+    referenceLabelStart?: number;
+    referenceLabelEnd?: number;
+    definitionStart?: number;
+    definitionEnd?: number;
+    definitionDeleteEnd?: number;
+    definitionLabelStart?: number;
+    definitionLabelEnd?: number;
+    definitionBodyStart?: number;
+    definitionBodyEnd?: number;
 }
 
 interface ScribeComment {
@@ -48,9 +58,13 @@ type CommentMutation =
 export interface NewComment {
     comment: string;
     author: string;
+    format: 'html' | 'markdown';
 }
 
 const OPENING_TAG = /<(mark|span)\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+const INLINE_COMMENT_REFERENCE = /\[\^(slc-(open|resolved)-([^\]\r\n]+))\]/g;
+const INLINE_COMMENT_DEFINITION = /^[ \t]{0,3}\[\^(slc-(open|resolved)-([^\]\r\n]+))\]:[ \t]*(.*)$/gm;
+let generatedCommentSequence = 0;
 
 export class CommentsPanelComponent {
     private readonly container: HTMLElement;
@@ -174,11 +188,18 @@ export class CommentsPanelComponent {
         try {
             let nextBody = scene.body || '';
             let changed = false;
+            let inserted: string;
+            if (value.format === 'html') {
+                inserted = createHtmlCommentMarkup(value.comment, value.author);
+            } else {
+                const markup = createMarkdownCommentMarkup(value.comment, value.author);
+                inserted = `${markup.reference}\n\n${markup.definition}`;
+            }
             await this.plugin.app.vault.process(file, (content) => {
                 const bodyStart = findSceneBodyStart(content);
                 const body = content.slice(bodyStart);
                 const separator = body && !body.endsWith('\n') ? '\n' : '';
-                nextBody = `${body}${separator}${createScribeCommentMarkup(value.comment, value.author)}`;
+                nextBody = `${body}${separator}${inserted}`;
                 changed = nextBody !== body;
                 return changed ? `${content.slice(0, bodyStart)}${nextBody}` : content;
             });
@@ -327,10 +348,16 @@ export class CommentsPanelComponent {
 
 export class CommentComposerModal extends Modal {
     private readonly onSubmit: (value: NewComment) => void;
+    private readonly initialFormat: NewComment['format'];
 
-    constructor(app: App, onSubmit: (value: NewComment) => void) {
+    constructor(
+        app: App,
+        onSubmit: (value: NewComment) => void,
+        initialFormat: NewComment['format'] = 'html',
+    ) {
         super(app);
         this.onSubmit = onSubmit;
+        this.initialFormat = initialFormat;
     }
 
     onOpen(): void {
@@ -338,6 +365,13 @@ export class CommentComposerModal extends Modal {
         contentEl.empty();
         contentEl.addClass('sl-comment-composer');
         contentEl.createEl('h2', { text: 'Add comment' });
+
+        const formatField = contentEl.createDiv('sl-comment-edit-field');
+        formatField.createEl('label', { text: 'Format' });
+        const formatSelect = formatField.createEl('select', { cls: 'dropdown' });
+        formatSelect.createEl('option', { text: 'Comments', attr: { value: 'html' } });
+        formatSelect.createEl('option', { text: 'Markdown comments', attr: { value: 'markdown' } });
+        formatSelect.value = this.initialFormat;
 
         const commentField = contentEl.createDiv('sl-comment-edit-field');
         commentField.createEl('label', { text: 'Comment' });
@@ -358,7 +392,11 @@ export class CommentComposerModal extends Modal {
                 commentInput.focus();
                 return;
             }
-            this.onSubmit({ comment, author: authorInput.value.trim() });
+            this.onSubmit({
+                comment,
+                author: authorInput.value.trim(),
+                format: formatSelect.value as NewComment['format'],
+            });
             this.close();
         });
 
@@ -370,8 +408,26 @@ export class CommentComposerModal extends Modal {
     }
 }
 
-export function createScribeCommentMarkup(comment: string, author: string, selectedText = ''): string {
-    const id = `comment-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+export function createMarkdownCommentMarkup(
+    comment: string,
+    author: string,
+    selectedText = '',
+): { reference: string; definition: string } {
+    const id = generateCommentId();
+    const label = `slc-open-${id}`;
+    const reference = selectedText && !/[\r\n]/.test(selectedText)
+        ? `==${selectedText}==[^${label}]`
+        : `${selectedText}[^${label}]`;
+    const singleLineAuthor = author.replace(/\r\n|\r|\n/g, ' ') || 'You';
+    const singleLineComment = comment.replace(/\r\n|\r|\n/g, ' ');
+    return {
+        reference,
+        definition: `[^${label}]: ${singleLineAuthor}: ${singleLineComment}`,
+    };
+}
+
+export function createHtmlCommentMarkup(comment: string, author: string, selectedText = ''): string {
+    const id = generateCommentId();
     const title = author ? `${author}: ${comment}` : comment;
     const attributes = [
         `comment="${escapeHtmlAttribute(comment)}"`,
@@ -386,6 +442,11 @@ export function createScribeCommentMarkup(comment: string, author: string, selec
     return selectedText
         ? `<mark ${attributes}>${selectedText}</mark>`
         : `<span ${attributes}></span>`;
+}
+
+function generateCommentId(): string {
+    generatedCommentSequence++;
+    return `comment-${Date.now().toString(36)}-${generatedCommentSequence.toString(36)}`;
 }
 
 function readScribeComments(markdown: string): ScribeComment[] {
@@ -439,6 +500,7 @@ export function scanCommentFragments(markdown: string): CommentFragment[] {
         const rawStatus = attributes.get('data-comment-status');
         fragments.push({
             id,
+            format: 'html',
             kind,
             comment: attributes.get('data-comment') ?? attributes.get('comment') ?? '',
             author: attributes.get('data-author') ?? attributes.get('author') ?? '',
@@ -450,6 +512,104 @@ export function scanCommentFragments(markdown: string): CommentFragment[] {
             closeEnd: closing.end,
         });
     }
+
+    const definitions = new Map<string, {
+        id: string;
+        status: CommentStatus;
+        comment: string;
+        author: string;
+        start: number;
+        end: number;
+        deleteEnd: number;
+        labelStart: number;
+        labelEnd: number;
+        bodyStart: number;
+        bodyEnd: number;
+    }>();
+    for (const match of markdown.matchAll(INLINE_COMMENT_DEFINITION)) {
+        const definitionStart = match.index ?? 0;
+        if (codeRanges.some((range) => definitionStart >= range.start && definitionStart < range.end)) continue;
+        const label = match[1];
+        if (definitions.has(label)) continue;
+
+        const definitionLine = match[0];
+        const labelStart = definitionStart + definitionLine.indexOf(`[^${label}]`) + 2;
+        const body = match[4];
+        const separator = body.indexOf(': ');
+        let definitionDeleteEnd = definitionStart + definitionLine.length;
+        if (markdown[definitionDeleteEnd] === '\r' && markdown[definitionDeleteEnd + 1] === '\n') {
+            definitionDeleteEnd += 2;
+        } else if (markdown[definitionDeleteEnd] === '\r' || markdown[definitionDeleteEnd] === '\n') {
+            definitionDeleteEnd++;
+        }
+        const bodyEnd = definitionStart + definitionLine.length;
+        const bodyStart = bodyEnd - body.length;
+        definitions.set(label, {
+            id: match[3],
+            status: match[2] === 'resolved' ? 'resolved' : 'open',
+            author: separator >= 0 ? body.slice(0, separator) : 'You',
+            comment: separator >= 0 ? body.slice(separator + 2) : body,
+            start: definitionStart,
+            end: bodyEnd,
+            deleteEnd: definitionDeleteEnd,
+            labelStart,
+            labelEnd: labelStart + label.length,
+            bodyStart,
+            bodyEnd,
+        });
+    }
+
+    for (const match of markdown.matchAll(INLINE_COMMENT_REFERENCE)) {
+        const referenceStart = match.index ?? 0;
+        if (isEscaped(markdown, referenceStart)
+            || codeRanges.some((range) => referenceStart >= range.start && referenceStart < range.end)) continue;
+        const label = match[1];
+        const definition = definitions.get(label);
+        if (!definition) continue;
+
+        const referenceEnd = referenceStart + match[0].length;
+        let rangeOpenStart = -1;
+        let rangeCloseStart = -1;
+        if (markdown.slice(referenceStart - 2, referenceStart) === '==' && !isEscaped(markdown, referenceStart - 2)) {
+            const lineStart = Math.max(
+                markdown.lastIndexOf('\n', referenceStart - 1),
+                markdown.lastIndexOf('\r', referenceStart - 1),
+            ) + 1;
+            const candidate = markdown.lastIndexOf('==', referenceStart - 3);
+            if (candidate >= lineStart && candidate + 2 < referenceStart - 2
+                && !isEscaped(markdown, candidate)
+                && !codeRanges.some((range) => candidate >= range.start && candidate < range.end)) {
+                rangeOpenStart = candidate;
+                rangeCloseStart = referenceStart - 2;
+            }
+        }
+
+        const isRange = rangeOpenStart >= 0;
+        const referenceLabelStart = referenceStart + 2;
+        fragments.push({
+            id: definition.id,
+            format: 'markdown',
+            kind: isRange ? 'range' : 'point',
+            comment: definition.comment,
+            author: definition.author,
+            status: definition.status,
+            quote: isRange ? markdown.slice(rangeOpenStart + 2, rangeCloseStart) : '',
+            openStart: isRange ? rangeOpenStart : referenceStart,
+            openEnd: isRange ? rangeOpenStart + 2 : referenceEnd,
+            closeStart: isRange ? rangeCloseStart : referenceEnd,
+            closeEnd: referenceEnd,
+            referenceLabelStart,
+            referenceLabelEnd: referenceLabelStart + label.length,
+            definitionStart: definition.start,
+            definitionEnd: definition.end,
+            definitionDeleteEnd: definition.deleteEnd,
+            definitionLabelStart: definition.labelStart,
+            definitionLabelEnd: definition.labelEnd,
+            definitionBodyStart: definition.bodyStart,
+            definitionBodyEnd: definition.bodyEnd,
+        });
+    }
+
     return fragments;
 }
 
@@ -602,7 +762,52 @@ function htmlToText(value: string): string {
 function mutateScribeComments(markdown: string, id: string, mutation: CommentMutation): string {
     const fragments = scanCommentFragments(markdown).filter((fragment) => fragment.id === id);
     const edits: Array<{ start: number; end: number; text: string }> = [];
+    const changedDefinitions = new Set<number>();
     for (const fragment of fragments) {
+        if (fragment.format === 'markdown') {
+            if (mutation.type === 'delete') {
+                if (fragment.kind === 'range') {
+                    edits.push({ start: fragment.openStart, end: fragment.openEnd, text: '' });
+                }
+                edits.push({ start: fragment.closeStart, end: fragment.closeEnd, text: '' });
+                if (fragment.definitionStart !== undefined && !changedDefinitions.has(fragment.definitionStart)) {
+                    edits.push({
+                        start: fragment.definitionStart,
+                        end: fragment.definitionDeleteEnd ?? fragment.definitionEnd ?? fragment.definitionStart,
+                        text: '',
+                    });
+                    changedDefinitions.add(fragment.definitionStart);
+                }
+                continue;
+            }
+
+            if (mutation.type === 'status') {
+                const nextLabel = `slc-${mutation.status}-${fragment.id}`;
+                if (fragment.referenceLabelStart !== undefined && fragment.referenceLabelEnd !== undefined) {
+                    edits.push({ start: fragment.referenceLabelStart, end: fragment.referenceLabelEnd, text: nextLabel });
+                }
+                if (fragment.definitionLabelStart !== undefined && fragment.definitionLabelEnd !== undefined
+                    && fragment.definitionStart !== undefined && !changedDefinitions.has(fragment.definitionStart)) {
+                    edits.push({ start: fragment.definitionLabelStart, end: fragment.definitionLabelEnd, text: nextLabel });
+                    changedDefinitions.add(fragment.definitionStart);
+                }
+                continue;
+            }
+
+            if (fragment.definitionBodyStart !== undefined && fragment.definitionBodyEnd !== undefined
+                && fragment.definitionStart !== undefined && !changedDefinitions.has(fragment.definitionStart)) {
+                const author = mutation.author.replace(/\r\n|\r|\n/g, ' ') || 'You';
+                const comment = mutation.comment.replace(/\r\n|\r|\n/g, ' ');
+                edits.push({
+                    start: fragment.definitionBodyStart,
+                    end: fragment.definitionBodyEnd,
+                    text: `${author}: ${comment}`,
+                });
+                changedDefinitions.add(fragment.definitionStart);
+            }
+            continue;
+        }
+
         if (mutation.type === 'delete') {
             if (fragment.kind === 'point') {
                 edits.push({ start: fragment.openStart, end: fragment.closeEnd, text: '' });
@@ -632,7 +837,10 @@ function mutateScribeComments(markdown: string, id: string, mutation: CommentMut
     }
 
     let result = markdown;
-    for (const edit of edits.sort((a, b) => b.start - a.start)) {
+    const uniqueEdits = edits.filter((edit, index, all) => all.findIndex((candidate) => (
+        candidate.start === edit.start && candidate.end === edit.end
+    )) === index);
+    for (const edit of uniqueEdits.sort((a, b) => b.start - a.start)) {
         result = `${result.slice(0, edit.start)}${edit.text}${result.slice(edit.end)}`;
     }
     return result;
