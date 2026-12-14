@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-floating-promises, @typescript-eslint/no-misused-promises, @typescript-eslint/no-unnecessary-type-assertion, no-useless-escape -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
+/* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-floating-promises, @typescript-eslint/no-unnecessary-type-assertion, no-useless-escape -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
 import { addIcon, App, ButtonComponent, DropdownComponent, FuzzySuggestModal, ItemView, MarkdownView, Modal, Notice, Platform, Plugin, Setting, TFile, TextComponent, ToggleComponent, WorkspaceLeaf, normalizePath, parseYaml, setIcon } from 'obsidian';
 import { SceneCardsSettings, SceneCardsSettingTab, DEFAULT_SETTINGS, migrateSectionStateKeys } from './settings';
 import { asRecord, isRecord } from './utils/narrow';
@@ -15,6 +15,7 @@ import {
     STORYLINE_VIEW_TYPE,
     CHARACTER_VIEW_TYPE,
     STATS_VIEW_TYPE,
+    SERIES_DASHBOARD_VIEW_TYPE,
     PLOTGRID_VIEW_TYPE,
     LOCATION_VIEW_TYPE,
     HELP_VIEW_TYPE,
@@ -35,6 +36,7 @@ import { TimelineView } from './views/TimelineView';
 import { StorylineView } from './views/StorylineView';
 import { CharacterView } from './views/CharacterView';
 import { StatsView } from './views/StatsView';
+import { SeriesDashboardView } from './views/SeriesDashboardView';
 import { LocationView } from './views/LocationView';
 import { HelpView } from './views/HelpView';
 import { NavigatorView } from './views/NavigatorView';
@@ -71,6 +73,8 @@ import { getQuotePair } from './utils/locale';
 import { createFocusTextExtension } from './services/FocusTextExtension';
 import { createManualIndentExtension, insertInlineSpacer, refreshManualIndentViews, renderManualIndentPreview, setParagraphIndent } from './services/ManualIndentExtension';
 import { normalizeIndentWidth } from './utils/manualIndent';
+import { runAsyncCallback } from './utils/asyncCallback';
+import { applyStaticStyleClasses } from './utils/staticStyles';
 
 function getEventTargetElement(event: Event): Element | null {
     const target = event.target as Node | null;
@@ -243,10 +247,10 @@ export default class SceneCardsPlugin extends Plugin {
         this.researchManager = new ResearchManager(this.app, this);
 
         // Wire up undo/redo to refresh views + re-index
-        this.sceneManager.undoManager.onAfterUndoRedo = async () => {
+        this.sceneManager.undoManager.onAfterUndoRedo =  () => runAsyncCallback(async () => {
             await this.sceneManager.initialize();
             this.refreshOpenViews();
-        };
+        });
 
         // Best-effort: register file extensions so exported files are visible in the Vault.
         // We check several possible locations for an existing registration and safely
@@ -296,6 +300,9 @@ export default class SceneCardsPlugin extends Plugin {
         );
         this.registerView(STATS_VIEW_TYPE, (leaf) =>
             new StatsView(leaf, this, this.sceneManager)
+        );
+        this.registerView(SERIES_DASHBOARD_VIEW_TYPE, (leaf) =>
+            new SeriesDashboardView(leaf, this, this.sceneManager)
         );
         this.registerView(LOCATION_VIEW_TYPE, (leaf) =>
             new LocationView(leaf, this, this.sceneManager)
@@ -437,6 +444,16 @@ export default class SceneCardsPlugin extends Plugin {
         });
 
         this.addCommand({
+            id: 'manage-story-structure',
+            name: 'Manage story structure',
+            callback: async () => {
+                await this.activateView(TIMELINE_VIEW_TYPE);
+                const leaf = this.app.workspace.getLeavesOfType(TIMELINE_VIEW_TYPE)[0];
+                if (leaf?.view instanceof TimelineView) leaf.view.openStructureModal();
+            },
+        });
+
+        this.addCommand({
             id: 'open-plotgrid-view',
             name: 'Open plotgrid view',            callback: () => this.activateView(PLOTGRID_VIEW_TYPE),
         });
@@ -508,11 +525,11 @@ export default class SceneCardsPlugin extends Plugin {
                     new Notice(projects.length === 0 ? 'No projects found.' : 'Only one project exists.');
                     return;
                 }
-                const modal = new ProjectSwitcherModal(this.app, projects, async (project) => {
+                const modal = new ProjectSwitcherModal(this.app, projects,  (project) => runAsyncCallback(async () => {
                     await this.sceneManager.setActiveProject(project);
                     this.refreshOpenViews();
                     new Notice(`Switched to "${project.title}"`);
-                });
+                }));
                 modal.open();
             },
         });
@@ -570,6 +587,7 @@ export default class SceneCardsPlugin extends Plugin {
             const slViewTypes = [
                 BOARD_VIEW_TYPE, PLOTGRID_VIEW_TYPE, TIMELINE_VIEW_TYPE,
                 STORYLINE_VIEW_TYPE, CHARACTER_VIEW_TYPE, STATS_VIEW_TYPE,
+                SERIES_DASHBOARD_VIEW_TYPE,
                 LOCATION_VIEW_TYPE, CODEX_VIEW_TYPE, SCENE_INSPECTOR_VIEW_TYPE,
                 NOTES_VIEW_TYPE, SYNOPSIS_VIEW_TYPE, DETAILS_VIEW_TYPE,
                 MANUSCRIPT_VIEW_TYPE, RESEARCH_VIEW_TYPE, HELP_VIEW_TYPE,
@@ -1941,7 +1959,7 @@ export default class SceneCardsPlugin extends Plugin {
     ): Promise<void> {
         try {
             const adapter = this.app.vault.adapter;
-            if (!await adapter.exists(systemFolder)) return;
+            if (!await adapter.exists(systemFolder)) await this.app.vault.createFolder(systemFolder);
             const filePath = `${systemFolder}/${filename}`;
             const serialized = JSON.stringify(data, null, 2);
             // Issue #242 — skip the write when the serialized content is
@@ -1979,6 +1997,30 @@ export default class SceneCardsPlugin extends Plugin {
         const hasSeriesCodexCategories = seriesSystemFolder
             ? await this.app.vault.adapter.exists(`${seriesSystemFolder}/codex-categories.json`)
             : false;
+        const legacySeriesCustomCategories: typeof this.settings.codexCustomCategories = [];
+        const legacySeriesEnabledCategories = new Set<string>();
+        if (seriesFolder && !hasSeriesCodexCategories) {
+            const seriesMetadata = await this.seriesManager.loadSeriesMetadata(seriesFolder);
+            for (const bookFolder of seriesMetadata?.bookOrder ?? []) {
+                if (typeof bookFolder !== 'string' || /[\\/]/.test(bookFolder)) continue;
+                const legacyCategories = await this.readSystemJson(
+                    'custom-sections.json',
+                    `${seriesFolder}/${bookFolder}/System`,
+                );
+                if (Array.isArray(legacyCategories.codexCustomCategories)) {
+                    for (const category of legacyCategories.codexCustomCategories as typeof this.settings.codexCustomCategories) {
+                        if (!legacySeriesCustomCategories.some(existing => existing.id === category.id)) {
+                            legacySeriesCustomCategories.push(category);
+                        }
+                    }
+                }
+                if (Array.isArray(legacyCategories.codexEnabledCategories)) {
+                    for (const categoryId of legacyCategories.codexEnabledCategories) {
+                        if (typeof categoryId === 'string') legacySeriesEnabledCategories.add(categoryId);
+                    }
+                }
+            }
+        }
 
         // Overlay per-project data onto settings (used as working copy)
         this.settings.tagColors = isRecord(plotlines.tagColors)
@@ -2062,7 +2104,7 @@ export default class SceneCardsPlugin extends Plugin {
         const hasCustomSectionsFile = await this.app.vault.adapter.exists(
             `${this.getProjectSystemFolder()}/custom-sections.json`
         );
-        if (hasCustomSectionsFile || hasSeriesCodexCategories) {
+        if (hasCustomSectionsFile || hasSeriesCodexCategories || legacySeriesCustomCategories.length > 0 || legacySeriesEnabledCategories.size > 0) {
             this.settings.characterCustomSections = Array.isArray(customSections.characterCustomSections)
                 ? (customSections.characterCustomSections as typeof this.settings.characterCustomSections)
                 : [];
@@ -2087,7 +2129,7 @@ export default class SceneCardsPlugin extends Plugin {
             if (hasSeriesCodexCategories) {
                 const seriesCustomCategories = Array.isArray(seriesCodexCategories.codexCustomCategories)
                     ? seriesCodexCategories.codexCustomCategories as typeof this.settings.codexCustomCategories
-                    : [];
+                    : legacySeriesCustomCategories;
                 const mergedCategories = new Map(
                     seriesCustomCategories.map(category => [category.id, category]),
                 );
@@ -2097,9 +2139,21 @@ export default class SceneCardsPlugin extends Plugin {
                 this.settings.codexCustomCategories = Array.from(mergedCategories.values());
                 const seriesEnabledCategories = Array.isArray(seriesCodexCategories.codexEnabledCategories)
                     ? seriesCodexCategories.codexEnabledCategories as string[]
-                    : [];
+                    : Array.from(legacySeriesEnabledCategories);
                 this.settings.codexEnabledCategories = Array.from(new Set([
                     ...seriesEnabledCategories,
+                    ...projectEnabledCategories,
+                ]));
+            } else if (seriesFolder) {
+                const mergedCategories = new Map(
+                    legacySeriesCustomCategories.map(category => [category.id, category]),
+                );
+                for (const category of projectCustomCategories) {
+                    if (!mergedCategories.has(category.id)) mergedCategories.set(category.id, category);
+                }
+                this.settings.codexCustomCategories = Array.from(mergedCategories.values());
+                this.settings.codexEnabledCategories = Array.from(new Set([
+                    ...legacySeriesEnabledCategories,
                     ...projectEnabledCategories,
                 ]));
             } else {
@@ -2629,14 +2683,14 @@ export default class SceneCardsPlugin extends Plugin {
             this.app,
             this,
             this.sceneManager,
-            async (sceneData, openAfter) => {
+             (sceneData, openAfter) => runAsyncCallback(async () => {
                 const file = await this.sceneManager.createScene(sceneData);
                 this.refreshOpenViews();
 
                 if (openAfter) {
                     await this.app.workspace.getLeaf('tab').openFile(file, { state: { mode: 'source', source: false } });
                 }
-            }
+            })
         );
         modal.open();
     }
@@ -3016,6 +3070,7 @@ export default class SceneCardsPlugin extends Plugin {
             LOCATION_VIEW_TYPE,
             CODEX_VIEW_TYPE,
             STATS_VIEW_TYPE,
+            SERIES_DASHBOARD_VIEW_TYPE,
             NAVIGATOR_VIEW_TYPE,
             MANUSCRIPT_VIEW_TYPE,
             RESEARCH_VIEW_TYPE,
@@ -3593,7 +3648,7 @@ export default class SceneCardsPlugin extends Plugin {
                     text.setPlaceholder('My trilogy');
                     text.onChange((v: string) => (seriesName = v));
                 });
-            seriesNameSetting.settingEl.setCssStyles({ display: 'none' });
+            applyStaticStyleClasses(seriesNameSetting.settingEl, [{ property: "display", className: "sl-generated-style-display-none" }]);
 
             new Setting(modal.contentEl)
                 .setName('Create as series')
@@ -3607,8 +3662,8 @@ export default class SceneCardsPlugin extends Plugin {
                             addToExistingSeries = false;
                             addExistingSeriesToggle?.setValue(false);
                         }
-                        seriesNameSetting.settingEl.setCssStyles({ display: v ? '' : 'none' });
-                        existingSeriesSelect.settingEl.setCssStyles({ display: addToExistingSeries ? '' : 'none' });
+                        applyStaticStyleClasses(seriesNameSetting.settingEl, [], { display: v ? '' : 'none' });
+                        applyStaticStyleClasses(existingSeriesSelect.settingEl, [], { display: addToExistingSeries ? '' : 'none' });
                     });
                 });
 
@@ -3627,8 +3682,8 @@ export default class SceneCardsPlugin extends Plugin {
                             createAsSeries = false;
                             createAsSeriesToggle?.setValue(false);
                         }
-                        seriesNameSetting.settingEl.setCssStyles({ display: createAsSeries ? '' : 'none' });
-                        existingSeriesSelect.settingEl.setCssStyles({ display: v ? '' : 'none' });
+                        applyStaticStyleClasses(seriesNameSetting.settingEl, [], { display: createAsSeries ? '' : 'none' });
+                        applyStaticStyleClasses(existingSeriesSelect.settingEl, [], { display: v ? '' : 'none' });
                     });
                 });
 
@@ -3641,7 +3696,7 @@ export default class SceneCardsPlugin extends Plugin {
                     if (selectedSeriesFolder) dropdown.setValue(selectedSeriesFolder);
                     dropdown.onChange((value) => (selectedSeriesFolder = value));
                 });
-            existingSeriesSelect.settingEl.setCssStyles({ display: 'none' });
+            applyStaticStyleClasses(existingSeriesSelect.settingEl, [{ property: "display", className: "sl-generated-style-display-none" }]);
 
             // Book title
             new Setting(modal.contentEl)
@@ -3786,7 +3841,7 @@ export default class SceneCardsPlugin extends Plugin {
         // Warning banner
         const warningEl = modal.contentEl.createDiv({ cls: 'sl-delete-warning' });
         warningEl.createEl('p', {
-            text: '⚠️ this will permanently delete the project folder and everything inside it:',
+            text: '⚠️ This will permanently delete the project folder and everything inside it:',
         });
         const list = warningEl.createEl('ul');
         list.createEl('li', { text: 'All scenes' });
@@ -4034,7 +4089,7 @@ class ProjectSelectModal extends Modal {
         const actions = contentEl.createDiv({ cls: 'project-actions' });
         const openBtn = actions.createEl('button', { text: 'Open', cls: 'mod-cta' });
         openBtn.setAttr('type', 'button');
-        openBtn.addEventListener('click', async () => {
+        openBtn.addEventListener('click',  () => runAsyncCallback(async () => {
             const val = select.value;
             const projects = this.plugin.sceneManager.getProjects();
             const selected = projects.find((p: StoryLineProject) => p.filePath === val);
@@ -4051,11 +4106,11 @@ class ProjectSelectModal extends Modal {
             } catch (err) {
                 new Notice('Failed to open project: ' + String(err));
             }
-        });
+        }));
 
         const createBtn = actions.createEl('button', { text: 'Create new project', cls: 'mod-cta' });
         createBtn.setAttr('type', 'button');
-        createBtn.addEventListener('click', async () => {
+        createBtn.addEventListener('click',  () => runAsyncCallback(async () => {
             // open project creation modal and refresh list if a new project was created
             const created = await this.plugin.openNewProjectModal();
             if (created) {
@@ -4079,7 +4134,7 @@ class ProjectSelectModal extends Modal {
             } catch (err) {
                 new Notice('Failed to refresh projects: ' + String(err));
             }
-        });
+        }));
 
         const cancel = actions.createEl('button', { text: 'Cancel', cls: 'mod-quiet' });
         cancel.setAttr('type', 'button');
@@ -4087,24 +4142,21 @@ class ProjectSelectModal extends Modal {
 
         const seriesBtn = actions.createEl('button', { text: 'Manage series…' });
         seriesBtn.setAttr('type', 'button');
-        seriesBtn.addEventListener('click', async () => {
+        seriesBtn.addEventListener('click',  () => runAsyncCallback(async () => {
             const seriesModal = new SeriesManagementModal(this.app, this.plugin);
             seriesModal.open();
-        });
+        }));
 
         // "Browse" button — manually pick a .md file as a StoryLine project
         const browseBtn = actions.createEl('button', { text: 'Browse for project…' });
         browseBtn.setAttr('type', 'button');
-        browseBtn.addEventListener('click', async () => {
+        browseBtn.addEventListener('click',  () => runAsyncCallback(async () => {
             // Build a list of all .md files in the vault for the user to pick from
             const browseModal = new Modal(this.app);
             browseModal.titleEl.setText('Select a StoryLine project file');
             const container = browseModal.contentEl.createDiv({ cls: 'project-browse-list' });
             const fileList = container.createDiv();
-            fileList.setCssStyles({
-                maxHeight: '300px',
-                overflowY: 'auto',
-            });
+            applyStaticStyleClasses(fileList, [{ property: "max-height", className: "sl-generated-style-max-height-300px" }, { property: "overflow-y", className: "sl-generated-style-overflow-y-auto" }]);
             fileList.createDiv({ text: 'Scanning…' });
 
             // Scan StoryLine root and one level deep, filtering to only
@@ -4154,15 +4206,11 @@ class ProjectSelectModal extends Modal {
             }
             for (const pf of projectFiles) {
                 const row = fileList.createDiv({ cls: 'project-browse-row' });
-                row.setCssStyles({
-                    padding: '4px 8px',
-                    cursor: 'pointer',
-                    borderRadius: '4px',
-                });
+                applyStaticStyleClasses(row, [{ property: "padding", className: "sl-generated-style-padding-4px-8px" }, { property: "cursor", className: "sl-generated-style-cursor-pointer" }, { property: "border-radius", className: "sl-generated-style-border-radius-4px" }]);
                 row.textContent = `${pf.title}  (${pf.path})`;
-                row.addEventListener('mouseenter', () => { row.setCssStyles({ background: 'var(--background-modifier-hover)' }); });
-                row.addEventListener('mouseleave', () => { row.setCssStyles({ background: '' }); });
-                row.addEventListener('click', async () => {
+                row.addEventListener('mouseenter', () => { applyStaticStyleClasses(row, [{ property: "background", className: "sl-generated-style-background-var-background-modifier-hover" }]); });
+                row.addEventListener('mouseleave', () => { applyStaticStyleClasses(row, [], { background: '' }); });
+                row.addEventListener('click',  () => runAsyncCallback(async () => {
                     try {
                         const adapter = this.app.vault.adapter;
                         const content = await adapter.read(pf.path);
@@ -4193,11 +4241,11 @@ class ProjectSelectModal extends Modal {
                     } catch (err) {
                         new Notice('Failed to open project: ' + String(err));
                     }
-                });
+                }));
             }
 
             browseModal.open();
-        });
+        }));
 
         // initial population
         (async () => {
@@ -4271,7 +4319,7 @@ class SeriesManagementModal extends Modal {
 
             const renameBtn = header.createEl('button', { cls: 'clickable-icon sl-series-action', attr: { 'aria-label': 'Rename series' } });
             setIcon(renameBtn, 'pencil');
-            renameBtn.addEventListener('click', () => this.renameSeries(folder, meta));
+            renameBtn.addEventListener('click', () => runAsyncCallback(() => this.renameSeries(folder, meta)));
 
             // ── Book list ──
             const bookList = card.createDiv({ cls: 'sl-series-book-list' });
@@ -4293,38 +4341,38 @@ class SeriesManagementModal extends Modal {
                 // Rename book
                 const renameBookBtn = bookActions.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': 'Rename book' } });
                 setIcon(renameBookBtn, 'pencil');
-                renameBookBtn.addEventListener('click', () => this.renameBook(folder, meta, bookName));
+                renameBookBtn.addEventListener('click', () => runAsyncCallback(() => this.renameBook(folder, meta, bookName)));
 
                 // Move up
                 if (i > 0) {
                     const upBtn = bookActions.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': 'Move up' } });
                     setIcon(upBtn, 'chevron-up');
-                    upBtn.addEventListener('click', () => this.reorderBook(folder, meta, i, i - 1));
+                    upBtn.addEventListener('click', () => runAsyncCallback(() => this.reorderBook(folder, meta, i, i - 1)));
                 }
 
                 // Move down
                 if (i < meta.bookOrder.length - 1) {
                     const downBtn = bookActions.createEl('button', { cls: 'clickable-icon', attr: { 'aria-label': 'Move down' } });
                     setIcon(downBtn, 'chevron-down');
-                    downBtn.addEventListener('click', () => this.reorderBook(folder, meta, i, i + 1));
+                    downBtn.addEventListener('click', () => runAsyncCallback(() => this.reorderBook(folder, meta, i, i + 1)));
                 }
 
                 // Remove from series
                 const removeBtn = bookActions.createEl('button', { cls: 'clickable-icon sl-series-remove', attr: { 'aria-label': 'Remove from series' } });
                 setIcon(removeBtn, 'x');
-                removeBtn.addEventListener('click', () => this.removeBook(folder, meta, bookName));
+                removeBtn.addEventListener('click', () => runAsyncCallback(() => this.removeBook(folder, meta, bookName)));
 
                 // Delete book permanently
                 const deleteBookBtn = bookActions.createEl('button', { cls: 'clickable-icon sl-series-delete', attr: { 'aria-label': 'Delete book permanently' } });
                 setIcon(deleteBookBtn, 'trash');
-                deleteBookBtn.addEventListener('click', () => this.deleteBook(folder, meta, bookName));
+                deleteBookBtn.addEventListener('click', () => runAsyncCallback(() => this.deleteBook(folder, meta, bookName)));
             }
 
             // ── Add book button ──
             const addRow = card.createDiv({ cls: 'sl-series-add-row' });
             const addBtn = addRow.createEl('button', { text: 'Add book to this series', cls: 'sl-series-add-btn' });
             setIcon(addBtn.createSpan({ prepend: true }), 'plus');
-            addBtn.addEventListener('click', () => this.addBookToSeries(folder, meta));
+            addBtn.addEventListener('click', () => runAsyncCallback(() => this.addBookToSeries(folder, meta)));
         }
     }
 
@@ -4590,4 +4638,4 @@ class SeriesManagementModal extends Modal {
         modal.open();
     }
 }
-/* eslint-enable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-floating-promises, @typescript-eslint/no-misused-promises, @typescript-eslint/no-unnecessary-type-assertion, no-useless-escape -- end of file-wide suppression block opened at line 1 */
+/* eslint-enable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-floating-promises, @typescript-eslint/no-unnecessary-type-assertion, no-useless-escape -- end of file-wide suppression block opened at line 1 */

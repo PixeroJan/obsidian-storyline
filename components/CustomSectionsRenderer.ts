@@ -18,6 +18,7 @@ import { openConfirmModal } from './ConfirmModal';
 import { pickVaultFolder } from './FolderPicker';
 import { getVaultMarkdownFiles } from '../utils/vault';
 import { displayFolderSourceValue, serializeFolderSourceValue } from '../services/FieldTemplateService';
+import { setInlineStyleProperty } from '../utils/staticStyles';
 
 /** Composite-key separator used to namespace fields inside custom sections. */
 export const CUSTOM_SECTION_KEY_SEP = ' :: ';
@@ -1090,7 +1091,7 @@ export class AddSectionFieldModal extends Modal {
             });
         refreshLinkTargetVisibility = () => {
             const enabled = (type === 'dropdown' || type === 'multi-select') && !!folderSource.trim();
-            linkTargetSetting.settingEl.style.display = enabled ? '' : 'none';
+            setInlineStyleProperty(linkTargetSetting.settingEl, "display", enabled ? '' : 'none');
             if (!enabled) linkTarget = false;
         };
         refreshLinkTargetVisibility();

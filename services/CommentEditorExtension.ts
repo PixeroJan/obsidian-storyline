@@ -22,7 +22,7 @@ class PointCommentWidget extends WidgetType {
 
     toDOM(): HTMLElement {
         const label = this.author ? `Comment by ${this.author}: ${this.comment}` : `Comment: ${this.comment}`;
-        const marker = activeDocument.body.createEl('span', {
+        const marker = activeDocument.body.createSpan({
             cls: 'sl-comment-marker',
             attr: {
                 'data-comment-id': this.id,

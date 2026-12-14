@@ -1,5 +1,6 @@
  
 import { FilterPreset, SceneFilter, SortConfig } from './Scene';
+import type { VolumeDefinition } from '../utils/volumes';
 
 /**
  * Represents a StoryLine project file.
@@ -22,6 +23,12 @@ export interface StoryLineProject {
     title: string;
     /** ISO date string when the project was created */
     created: string;
+    /** Optional word-count goal for this book; falls back to the global setting when unset. */
+    wordGoal?: number;
+        /** Optional act groups persisted in project frontmatter for Scribe compatibility. */
+        volumes: VolumeDefinition[];
+        /** Highest generated volume number ever used by this project. */
+        volumeIdSeq: number;
     /** Description / notes (body of the .md file) */
     description: string;
     /**

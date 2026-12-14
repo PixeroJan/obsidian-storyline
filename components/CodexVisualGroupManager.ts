@@ -52,7 +52,7 @@ export function attachCodexVisualGroupReorder(
     });
     handle.addEventListener('pointermove', event => {
         if (state.sourceGroupId !== group.id) return;
-        const target = document.elementFromPoint(event.clientX, event.clientY)
+        const target = activeDocument.elementFromPoint(event.clientX, event.clientY)
             ?.closest<HTMLElement>('.codex-visual-group');
         if (!target || target.parentElement !== container || target === section
             || target.dataset.codexVisualGroupId === state.sourceGroupId) {
@@ -142,7 +142,7 @@ export function openCodexVisualGroupManager(
                 });
                 dragHandle.addEventListener('pointermove', event => {
                     if (draggedGroupId !== group.id) return;
-                    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('.codex-category-manager-row');
+                    const target = activeDocument.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>('.codex-category-manager-row');
                     if (!target || target === row || target.dataset.groupId === draggedGroupId) {
                         dropTargetRow?.removeClass('codex-group-drag-over');
                         dropTargetRow = null;

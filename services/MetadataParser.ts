@@ -196,6 +196,7 @@ export class MetadataParser {
             beatsheet: frontmatter.beatsheet,
             arcPoint,
             arcAnchor: arcPoint,
+            realizedBy: this.normalizeFrontmatterString(frontmatter.realizedBy ?? frontmatter.realized_by),
         };
     }
 
@@ -481,6 +482,7 @@ export class MetadataParser {
         if (scene.color) fm.color = scene.color;
         if (scene.beatsheet) fm.beatsheet = scene.beatsheet;
         if (scene.arcPoint ?? scene.arcAnchor) fm.arcPoint = true;
+        if (scene.realizedBy) fm.realizedBy = scene.realizedBy;
         if (scene.inactive) fm.inactive = true;
         if (scene.codexLinks && Object.keys(scene.codexLinks).some(k => scene.codexLinks![k]?.length)) {
             fm.codexLinks = scene.codexLinks;

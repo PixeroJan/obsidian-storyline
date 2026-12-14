@@ -1,4 +1,5 @@
- 
+
+import { applyStaticStyleClasses } from '../utils/staticStyles'; 
 /**
  * Instant tooltip utility — attaches a zero-delay tooltip to any element.
  *
@@ -34,10 +35,7 @@ export function attachTooltip(el: HTMLElement, text: string): void {
         tip.textContent = text;
 
         const rect = el.getBoundingClientRect();
-        tip.setCssStyles({
-            left: `${rect.left + rect.width / 2}px`,
-            top: `${rect.bottom + 4}px`,
-        });
+        applyStaticStyleClasses(tip, [], { left: `${rect.left + rect.width / 2}px`, top: `${rect.bottom + 4}px` });
     });
 
     el.addEventListener('mouseleave', remove);

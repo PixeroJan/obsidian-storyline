@@ -3,6 +3,7 @@ import { Modal, Setting, Notice } from 'obsidian';
 import type SceneCardsPlugin from '../main';
 import { tokenizeWords, DEFAULT_STORYLINE_LOCALE } from '../utils/locale';
 import { BUILTIN_STATUS_CONFIG, Scene, SceneStatus, getStatusOrder } from '../models/Scene';
+import { applyStaticStyleClasses } from '../utils/staticStyles';
 
 // ────────────────────────────────────────────────────────
 //  Split Scene Modal
@@ -71,20 +72,14 @@ export class SplitSceneModal extends Modal {
             cls: 'setting-item-name',
             text: 'Click to place split point:',
         });
-        label.setCssStyles({ marginBottom: '6px' });
+        applyStaticStyleClasses(label, [{ property: "margin-bottom", className: "sl-generated-style-margin-bottom-6px" }]);
 
         this.textAreaEl = contentEl.createEl('textarea', {
             cls: 'storyline-split-textarea',
         });
         this.textAreaEl.value = body;
         this.textAreaEl.readOnly = true;
-        this.textAreaEl.setCssStyles({
-            width: '100%',
-            height: '250px',
-            fontFamily: 'var(--font-monospace)',
-            fontSize: '13px',
-            resize: 'vertical',
-        });
+        applyStaticStyleClasses(this.textAreaEl, [{ property: "width", className: "sl-generated-style-width-100" }, { property: "height", className: "sl-generated-style-height-250px" }, { property: "font-family", className: "sl-generated-style-font-family-var-font-monospace" }, { property: "font-size", className: "sl-generated-style-font-size-13px" }, { property: "resize", className: "sl-generated-style-resize-vertical" }]);
 
         // Default split at midpoint (nearest paragraph break)
         const mid = Math.floor(body.length / 2);

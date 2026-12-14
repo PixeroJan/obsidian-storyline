@@ -1,10 +1,11 @@
-/* eslint-disable @typescript-eslint/no-misused-promises, @typescript-eslint/no-unnecessary-type-assertion -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
+/* eslint-disable @typescript-eslint/no-unnecessary-type-assertion -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
 import { Scene, SceneStatus, SceneTemplate, BUILTIN_SCENE_TEMPLATES, getStatusOrder, getStatusConfig } from '../models/Scene';
 import { SceneManager } from '../services/SceneManager';
 import type SceneCardsPlugin from '../main';
 import { renderAutocompleteInput, renderTagPillInput } from './InlineSuggest';
 import { isPureNumericActChapter, nextNumericActChapter, getActDisplayLabel } from '../utils/actChapter';
 import { App, Modal, Notice, Setting } from 'obsidian';
+import { applyStaticStyleClasses } from '../utils/staticStyles';
 
 /**
  * Modal for quickly creating new scenes
@@ -47,7 +48,7 @@ export class QuickAddModal extends Modal {
             .setName('Template')
             .setDesc('Pre-fill fields and body from a template')
             .addDropdown(dd => {
-                dd.addOption('', '(none)');
+                dd.addOption('', '(None)');
                 allTemplates.forEach((tpl, idx) => dd.addOption(String(idx), tpl.name));
                 dd.onChange(value => {
                     if (value === '') {
@@ -231,7 +232,7 @@ export class QuickAddModal extends Modal {
 
         checkbox.addEventListener('change', () => {
             this.conflictSameAsDescription = checkbox.checked;
-            conflictSetting.settingEl.setCssStyles({ display: checkbox.checked ? 'none' : '' });
+            applyStaticStyleClasses(conflictSetting.settingEl, [], { display: checkbox.checked ? 'none' : '' });
         });
 
         // Tags / Plotlines (autocomplete tag-pill input)
@@ -363,4 +364,4 @@ export class QuickAddModal extends Modal {
         return (value: string) => displayMap.get(value) || value;
     }
 }
-/* eslint-enable @typescript-eslint/no-misused-promises, @typescript-eslint/no-unnecessary-type-assertion -- end of file-wide suppression block opened at line 1 */
+/* eslint-enable @typescript-eslint/no-unnecessary-type-assertion -- end of file-wide suppression block opened at line 1 */

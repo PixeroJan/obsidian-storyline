@@ -3,6 +3,7 @@ import { ItemView, WorkspaceLeaf, MarkdownRenderer, Component, Notice, TFile } f
 import type SceneCardsPlugin from '../main';
 import { HELP_VIEW_TYPE } from '../constants';
 import HELP_MARKDOWN from '../HELP.md';
+import { applyStaticStyleClasses } from '../utils/staticStyles';
 
 /**
  * HelpView — displays the HELP.md documentation in a dedicated
@@ -77,6 +78,19 @@ export class HelpView extends ItemView {
             cls: 'storyline-help-pdf-button',
             attr: { 'aria-label': 'Export help as PDF' },
         });
+        const searchRow = container.createDiv('storyline-help-search');
+        const searchInput = searchRow.createEl('input', {
+            cls: 'storyline-help-search-input',
+            attr: {
+                type: 'search',
+                placeholder: 'Search help',
+                'aria-label': 'Search help',
+            },
+        });
+        const searchStatus = searchRow.createSpan({
+            cls: 'storyline-help-search-status',
+            attr: { 'aria-live': 'polite' },
+        });
         // Wrapper for rendered content
         const content = container.createDiv('storyline-help-content markdown-rendered');
 
@@ -88,6 +102,85 @@ export class HelpView extends ItemView {
             '',
             this.renderComponent,
         );
+
+        const searchMatches: HTMLElement[] = [];
+        let activeSearchIndex = -1;
+
+        const clearSearchHighlights = () => {
+            content.querySelectorAll<HTMLElement>('mark.storyline-help-search-match').forEach((mark) => {
+                mark.replaceWith(content.ownerDocument.createTextNode(mark.textContent || ''));
+            });
+            content.normalize();
+            searchMatches.length = 0;
+            activeSearchIndex = -1;
+        };
+
+        const focusSearchMatch = (index: number) => {
+            activeSearchIndex = (index + searchMatches.length) % searchMatches.length;
+            searchMatches.forEach((mark, matchIndex) => {
+                mark.toggleClass('is-current', matchIndex === activeSearchIndex);
+            });
+            searchMatches[activeSearchIndex].scrollIntoView({ behavior: 'smooth', block: 'center' });
+            searchStatus.setText(`${activeSearchIndex + 1} of ${searchMatches.length}`);
+        };
+
+        const updateSearch = () => {
+            clearSearchHighlights();
+            const query = searchInput.value.trim().toLocaleLowerCase();
+            if (!query) {
+                searchStatus.setText('');
+                return;
+            }
+
+            const textNodes: Text[] = [];
+            const showText = content.ownerDocument.defaultView?.NodeFilter.SHOW_TEXT ?? 4;
+            const walker = content.ownerDocument.createTreeWalker(content, showText);
+            while (walker.nextNode()) textNodes.push(walker.currentNode as Text);
+
+            for (const textNode of textNodes) {
+                const text = textNode.nodeValue || '';
+                const normalizedText = text.toLocaleLowerCase();
+                const fragment = content.ownerDocument.createDocumentFragment();
+                let cursor = 0;
+                let matchIndex = normalizedText.indexOf(query);
+
+                if (matchIndex === -1) continue;
+
+                while (matchIndex !== -1) {
+                    if (matchIndex > cursor) {
+                        fragment.append(content.ownerDocument.createTextNode(text.slice(cursor, matchIndex)));
+                    }
+                    const mark = content.createEl('mark', { cls: 'storyline-help-search-match' });
+                    mark.setText(text.slice(matchIndex, matchIndex + query.length));
+                    fragment.append(mark);
+                    searchMatches.push(mark);
+                    cursor = matchIndex + query.length;
+                    matchIndex = normalizedText.indexOf(query, cursor);
+                }
+
+                if (cursor < text.length) {
+                    fragment.append(content.ownerDocument.createTextNode(text.slice(cursor)));
+                }
+                textNode.parentNode?.replaceChild(fragment, textNode);
+            }
+
+            if (searchMatches.length) {
+                focusSearchMatch(0);
+            } else {
+                searchStatus.setText('No matches');
+            }
+        };
+
+        searchInput.addEventListener('input', updateSearch);
+        searchInput.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') {
+                searchInput.value = '';
+                updateSearch();
+            } else if (event.key === 'Enter' && searchMatches.length) {
+                event.preventDefault();
+                focusSearchMatch(activeSearchIndex + (event.shiftKey ? -1 : 1));
+            }
+        });
 
         pdfButton.addEventListener('click', () => {
             void this.exportPdf(content, pdfButton, pdfStatus);
@@ -121,6 +214,10 @@ export class HelpView extends ItemView {
             const generatedAt = new Date().toLocaleString();
             status.setText('Preparing print layout...');
             const printableContent = content.cloneNode(true) as HTMLElement;
+            printableContent.querySelectorAll('mark.storyline-help-search-match').forEach((mark) => {
+                mark.replaceWith(printableContent.ownerDocument.createTextNode(mark.textContent || ''));
+            });
+            printableContent.normalize();
             printableContent.querySelectorAll('h1, h2, h3, h4, h5, h6').forEach((heading) => {
                 const element = heading as HTMLElement;
                 const id = this.headingToSlug(element.textContent || '');
@@ -187,20 +284,14 @@ ${printableContent.innerHTML}
 
         return new Promise<Uint8Array | null>((resolve) => {
             try {
-                const webview = document.createElementNS('http://www.w3.org/1999/xhtml', 'webview') as unknown as {
+                const webview = activeDocument.createElementNS('http://www.w3.org/1999/xhtml', 'webview') as unknown as {
                     setCssStyles: (styles: Record<string, string>) => void;
                     setAttribute: (name: string, value: string) => void;
                     addEventListener: (event: string, callback: (...args: unknown[]) => void) => void;
                     remove: () => void;
                     printToPDF: (options: Record<string, unknown>) => Promise<Uint8Array>;
                 };
-                webview.setCssStyles({
-                    position: 'fixed',
-                    left: '-9999px',
-                    top: '-9999px',
-                    width: '1px',
-                    height: '1px',
-                });
+                applyStaticStyleClasses(webview, [{ property: "position", className: "sl-generated-style-position-fixed" }, { property: "left", className: "sl-generated-style-left-9999px" }, { property: "top", className: "sl-generated-style-top-9999px" }, { property: "width", className: "sl-generated-style-width-1px" }, { property: "height", className: "sl-generated-style-height-1px" }]);
                 webview.setAttribute('nodeintegration', 'false');
                 webview.setAttribute('webpreferences', 'contextIsolation=true');
                 webview.setAttribute('src', 'data:text/html;charset=utf-8,' + encodeURIComponent(html));
@@ -242,7 +333,7 @@ ${printableContent.innerHTML}
                     cleanup();
                     resolve(null);
                 });
-                document.body.appendChild(webview as unknown as Node);
+                activeDocument.body.appendChild(webview as unknown as Node);
             } catch (error) {
                 console.error('StoryLine Help PDF: webview unavailable', error);
                 resolve(null);

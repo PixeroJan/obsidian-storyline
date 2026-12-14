@@ -1,6 +1,6 @@
 {
   "name": "obsidian-storyline",
-  "version": "1.11.19",
+  "version": "1.11.20",
   "description": "Transform your vault into a powerful book planning and writingtool with StoryLine",
   "main": "main.js",
   "scripts": {
@@ -28,7 +28,7 @@
     "@typescript-eslint/parser": "^8.60.1",
     "esbuild": "^0.28.1",
     "eslint": "^9.39.4",
-    "eslint-plugin-obsidianmd": "0.1.8",
+    "eslint-plugin-obsidianmd": "^0.6.0",
     "obsidian": "^1.14.4",
     "tslib": "2.6.2",
     "typescript": "5.3.3"

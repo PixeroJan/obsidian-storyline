@@ -1,6 +1,7 @@
  
 import { Modal, App, Setting } from 'obsidian';
 import { RenamePreview } from '../services/CascadeRenameService';
+import { applyStaticStyleClasses } from '../utils/staticStyles';
 
 /**
  * Modal that shows the user what a rename will affect and asks for confirmation.
@@ -35,9 +36,9 @@ export class RenameConfirmModal extends Modal {
         this.titleEl.setText(`Rename ${label}`);
 
         // Description
-        contentEl.createEl('p', {
+        applyStaticStyleClasses(contentEl.createEl('p', {
             text: `Rename "${this.oldName}" → "${this.newName}"?`,
-        }).setCssStyles({ fontWeight: '600' });
+        }), [{ property: "font-weight", className: "sl-generated-style-font-weight-600" }]);
 
         contentEl.createEl('p', {
             text: this.summaryText,
@@ -46,11 +47,7 @@ export class RenameConfirmModal extends Modal {
 
         // Detail breakdown
         const details = contentEl.createDiv();
-        details.setCssStyles({
-            marginBottom: '12px',
-            fontSize: '13px',
-            color: 'var(--text-muted)',
-        });
+        applyStaticStyleClasses(details, [{ property: "margin-bottom", className: "sl-generated-style-margin-bottom-12px" }, { property: "font-size", className: "sl-generated-style-font-size-13px" }, { property: "color", className: "sl-generated-style-color-var-text-muted" }]);
 
         if (this.preview.sceneCount > 0) {
             details.createDiv({ text: `• ${this.preview.sceneCount} scene${this.preview.sceneCount !== 1 ? 's' : ''} (pov, characters, location fields)` });

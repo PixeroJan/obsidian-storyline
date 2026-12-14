@@ -182,6 +182,8 @@ export interface Scene {
     arcPoint?: boolean;
     /** Legacy Arc Point alias read from older scene files. */
     arcAnchor?: boolean;
+    /** Obsidian wikilink to the scene that realizes this Arc Point. */
+    realizedBy?: string;
     /** Marks this scene as parked/out of manuscript flow without archiving it */
     inactive?: boolean;
 }

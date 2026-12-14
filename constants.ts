@@ -10,6 +10,7 @@ export const TIMELINE_VIEW_TYPE = 'story-line-timeline';
 export const STORYLINE_VIEW_TYPE = 'story-line-storyline';
 export const CHARACTER_VIEW_TYPE = 'story-line-character';
 export const STATS_VIEW_TYPE = 'story-line-stats';
+export const SERIES_DASHBOARD_VIEW_TYPE = 'story-line-series-dashboard';
 export const PLOTGRID_VIEW_TYPE = 'story-line-plotgrid';
 export const LOCATION_VIEW_TYPE = 'story-line-location';
 export const HELP_VIEW_TYPE = 'story-line-help';

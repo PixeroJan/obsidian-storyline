@@ -3,6 +3,7 @@ import { keymap } from '@codemirror/view';
 import { Prec, StateEffect, type Extension } from '@codemirror/state';
 import type { DecorationSet, ViewUpdate } from '@codemirror/view';
 import { isManualIndentProtectedPosition, scanManualIndentMarkers, type ManualIndentMarkerKind, type ProseLine } from '../utils/manualIndent';
+import { setInlineStyleProperty } from '../utils/staticStyles';
 
 export interface ManualIndentWidths {
     paragraph: string;
@@ -22,11 +23,11 @@ class InlineSpacerWidget extends WidgetType {
     }
 
     toDOM(): HTMLElement {
-        const element = activeDocument.body.createEl('span', {
+        const element = activeDocument.body.createSpan({
             cls: 'sl-inline-indent-spacer',
             attr: { 'aria-label': 'Inline spacing', role: 'img' },
         });
-        element.style.width = this.width;
+        setInlineStyleProperty(element, "width", this.width);
         element.remove();
         return element;
     }
@@ -38,7 +39,7 @@ class HiddenIndentMarkerWidget extends WidgetType {
     }
 
     toDOM(): HTMLElement {
-        const element = activeDocument.body.createEl('span', {
+        const element = activeDocument.body.createSpan({
             cls: 'sl-manual-indent-source-marker',
             attr: { 'aria-hidden': 'true' },
         });
@@ -271,13 +272,13 @@ function collectEligibleTextNodes(element: HTMLElement): Text[] {
 function replaceInlineSpacers(textNode: Text, _width: string): void {
     const text = textNode.textContent || '';
     if (!text.includes('{s:t}')) return;
-    const fragment = textNode.ownerDocument.createDocumentFragment();
+    const fragment = createFragment();
     let cursor = 0;
     const pattern = /\{s:t\}|\{s:i\}/g;
     let match: RegExpExecArray | null;
     while ((match = pattern.exec(text))) {
         if (match.index > cursor) fragment.append(textNode.ownerDocument.createTextNode(text.slice(cursor, match.index)));
-        const spacer = textNode.ownerDocument.body.createEl('span', {
+        const spacer = textNode.ownerDocument.body.createSpan({
             cls: 'sl-inline-indent-spacer',
             attr: { 'aria-label': 'Inline spacing' },
         });

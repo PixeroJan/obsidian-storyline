@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-unused-vars -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
+ 
 /**
  * StoryGraph — interactive SVG graph showing how scenes connect to
  * characters, locations, and other entities via wikilinks detected in
@@ -20,6 +20,7 @@ import type { Scene } from '../models/Scene';
 import type { Character } from '../models/Character';
 import { RELATION_BASE_TYPE_BY_CATEGORY, extractCharacterProps, extractCharacterLocationTags } from '../models/Character';
 import type { LinkScanResult } from '../services/LinkScanner';
+import { applyStaticStyleClasses } from '../utils/staticStyles';
 
 // ── Types ─────────────────────────────────────────────
 
@@ -220,7 +221,7 @@ export class StoryGraph {
     }
 
     destroy(): void {
-        if (this.animFrame) cancelAnimationFrame(this.animFrame);
+        if (this.animFrame) window.cancelAnimationFrame(this.animFrame);
         this.animFrame = 0;
         if (this.resizeObserver) {
             this.resizeObserver.disconnect();
@@ -273,7 +274,7 @@ export class StoryGraph {
         for (const [label, _icon, type] of items) {
             const item = legend.createDiv('story-graph-legend-item');
             const swatch = item.createSpan({ cls: 'story-graph-legend-swatch' });
-            swatch.setCssStyles({ backgroundColor: colors[type] });
+            applyStaticStyleClasses(swatch, [], { backgroundColor: colors[type] });
             item.createSpan({ text: label });
         }
         // Relationship edge legend
@@ -288,7 +289,7 @@ export class StoryGraph {
         for (const [label, color] of relItems) {
             const item = legend.createDiv('story-graph-legend-item');
             const swatch = item.createSpan({ cls: 'story-graph-legend-swatch story-graph-legend-line' });
-            swatch.setCssStyles({ borderBottomColor: color });
+            applyStaticStyleClasses(swatch, [], { borderBottomColor: color });
             item.createSpan({ text: label });
         }
     }
@@ -759,7 +760,7 @@ export class StoryGraph {
             });
         }
 
-        el.setCssStyles({ cursor: 'grab' });
+        applyStaticStyleClasses(el, [{ property: "cursor", className: "sl-generated-style-cursor-grab" }]);
     }
 }
-/* eslint-enable @typescript-eslint/no-unused-vars -- end of file-wide suppression block opened at line 1 */
+ 

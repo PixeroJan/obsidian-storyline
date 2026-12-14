@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-misused-promises, @typescript-eslint/no-unused-vars -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
+/* eslint-disable @typescript-eslint/no-unused-vars -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
 /**
  * ImagePicker — shared image selection component.
  *
@@ -10,6 +10,8 @@
 import { App, Modal, TFile, Notice, FuzzySuggestModal } from 'obsidian';
 import * as obsidian from 'obsidian';
 import { getVaultFiles } from '../utils/vault';
+import { runAsyncCallback } from '../utils/asyncCallback';
+import { applyStaticStyleClasses } from '../utils/staticStyles';
 
 function normalizeImagePath(imagePath: string): string {
     let normalized = imagePath.trim();
@@ -106,7 +108,7 @@ function importImageFromComputer(app: App, sceneFolder: string): Promise<string 
         // Detached file input attached to <body> for the click → file chooser flow.
         const input = activeDocument.body.createEl('input', { type: 'file' });
         input.accept = 'image/png,image/jpeg,image/gif,image/svg+xml,image/webp,image/bmp,image/avif';
-        input.setCssStyles({ display: 'none' });
+        applyStaticStyleClasses(input, [{ property: "display", className: "sl-generated-style-display-none" }]);
 
         let settled = false;
         const complete = (result: string | undefined): void => {
@@ -121,7 +123,7 @@ function importImageFromComputer(app: App, sceneFolder: string): Promise<string 
             resolve(result);
         };
 
-        const onChange = async () => {
+        const onChange = () => runAsyncCallback(async () => {
             const file = input.files?.[0];
 
             if (!file) {
@@ -166,7 +168,7 @@ function importImageFromComputer(app: App, sceneFolder: string): Promise<string 
                 new Notice(`❌ Failed to import image: ${String(err)}`);
                 complete(undefined);
             }
-        };
+        });
 
         const onCancel = () => {
             complete(undefined);
@@ -238,13 +240,7 @@ class ImageChoiceModal extends Modal {
                 const imgSrc = resolveImagePath(this.app, this.currentImage, this.sceneFolder);
                 
                 const img = preview.createEl('img', { attr: { src: imgSrc } });
-                img.setCssStyles({
-                    maxWidth: '160px',
-                    maxHeight: '120px',
-                    borderRadius: '8px',
-                    objectFit: 'cover',
-                    border: '1px solid var(--background-modifier-border)',
-                });
+                applyStaticStyleClasses(img, [{ property: "max-width", className: "sl-generated-style-max-width-160px" }, { property: "max-height", className: "sl-generated-style-max-height-120px" }, { property: "border-radius", className: "sl-generated-style-border-radius-8px" }, { property: "object-fit", className: "sl-generated-style-object-fit-cover" }, { property: "border", className: "sl-generated-style-border-1px-solid-var-background-modifier-border" }]);
                 
                 // Add error handler to show placeholder if image fails to load
                 img.onerror = () => {
@@ -259,11 +255,7 @@ class ImageChoiceModal extends Modal {
             }
 
             const pathLabel = preview.createDiv();
-            pathLabel.setCssStyles({
-                fontSize: '11px',
-                color: 'var(--text-muted)',
-                marginTop: '4px',
-            });
+            applyStaticStyleClasses(pathLabel, [{ property: "font-size", className: "sl-generated-style-font-size-11px" }, { property: "color", className: "sl-generated-style-color-var-text-muted" }, { property: "margin-top", className: "sl-generated-style-margin-top-4px" }]);
             pathLabel.textContent = this.currentImage;
         }
 
@@ -274,12 +266,12 @@ class ImageChoiceModal extends Modal {
         const importIcon = importBtn.createSpan({ cls: 'image-choice-btn-icon' });
         obsidian.setIcon(importIcon, 'upload');
         importBtn.prepend(importIcon);
-        importBtn.addEventListener('click', async () => {
+        importBtn.addEventListener('click',  () => runAsyncCallback(async () => {
             this.resolved = true;
             this.close();
             const result = await importImageFromComputer(this.app, this.sceneFolder);
             this.onResult(result);
-        });
+        }));
 
         // Choose from vault
         const vaultBtn = btnRow.createEl('button', { text: 'Choose from vault' });
@@ -361,4 +353,4 @@ class VaultImagePickerModal extends FuzzySuggestModal<TFile> {
         window.setTimeout(() => this.emitOnce(undefined), 0);
     }
 }
-/* eslint-enable @typescript-eslint/no-misused-promises, @typescript-eslint/no-unused-vars -- end of file-wide suppression block opened at line 1 */
+/* eslint-enable @typescript-eslint/no-unused-vars -- end of file-wide suppression block opened at line 1 */

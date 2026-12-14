@@ -272,8 +272,8 @@ export class SceneQueryService {
     /**
      * Get project statistics
      */
-    getStatistics(excludeArcAnchor = false) {
-        const scenes = this.sceneStore.getAllScenes();
+    getStatistics(excludeArcAnchor = false, sceneSource?: Scene[]) {
+        const scenes = sceneSource ?? this.sceneStore.getAllScenes();
         const activeScenes = scenes.filter(scene => !scene.inactive && !scene.corkboardNote);
         const totalScenes = activeScenes.length;
         const statusCounts: Record<string, number> = {};
@@ -371,7 +371,11 @@ export class SceneQueryService {
             return false;
         }
         if (filter.characters?.length) {
-            if (!scene.characters || !filter.characters.some(c => scene.characters!.includes(c))) {
+            const sceneCharacters = new Set([
+                ...(scene.characters || []).map(character => character.trim().toLowerCase()),
+                ...(scene.pov ? [scene.pov.trim().toLowerCase()] : []),
+            ]);
+            if (!filter.characters.some(character => sceneCharacters.has(character.trim().toLowerCase()))) {
                 return false;
             }
         }

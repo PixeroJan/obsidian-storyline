@@ -1,5 +1,6 @@
-/* eslint-disable @typescript-eslint/no-misused-promises -- Async DOM handlers are intentional. */
+ 
 import { App, Modal, Setting } from 'obsidian';
+import { runAsyncCallback } from '../utils/asyncCallback';
 
 export function openStructureLabelModal(
     app: App,
@@ -23,12 +24,12 @@ export function openStructureLabelModal(
         });
 
     const buttons = modal.contentEl.createDiv('structure-close-row');
-    buttons.createEl('button', { text: 'Save', cls: 'mod-cta' }).addEventListener('click', async () => {
+    buttons.createEl('button', { text: 'Save', cls: 'mod-cta' }).addEventListener('click',  () => runAsyncCallback(async () => {
         await onSave(value);
         modal.close();
-    });
+    }));
     buttons.createEl('button', { text: 'Cancel' }).addEventListener('click', () => modal.close());
     modal.open();
 }
 
-/* eslint-enable @typescript-eslint/no-misused-promises -- Restore promise-handler linting after the modal's intentional async DOM handler. */
+ 

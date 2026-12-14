@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-floating-promises, @typescript-eslint/no-misused-promises, @typescript-eslint/no-unnecessary-type-assertion, @typescript-eslint/no-redundant-type-constituents, @typescript-eslint/no-unused-vars -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
+/* eslint-disable @typescript-eslint/no-floating-promises, @typescript-eslint/no-unnecessary-type-assertion, @typescript-eslint/no-redundant-type-constituents, @typescript-eslint/no-unused-vars -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
 import { App, ItemView, WorkspaceLeaf, Menu, Modal, TFile, Notice, MarkdownRenderer, Component } from 'obsidian';
 import * as obsidian from 'obsidian';
 import { CellData, ColumnMeta, RowMeta, PlotGridData } from '../models/PlotGridData';
@@ -24,6 +24,10 @@ import type SceneCardsPlugin from '../main';
 import { Scene, getStatusOrder, resolveStatusCfg } from '../models/Scene';
 import { openConfirmModal } from '../components/ConfirmModal';
 import { getVaultMarkdownFiles } from '../utils/vault';
+import { runAsyncCallback } from '../utils/asyncCallback';
+import { applyStaticStyleClasses } from '../utils/staticStyles';
+import { filterScenesByVolume, getScopedVolume } from '../utils/volumeScope';
+import { applyPlotlineStripe, makePlotlineColorResolver, type PlotlineColorResolver } from '../utils/plotlineColor';
 
 // Use the shared view-type constant from `constants.ts` so the ViewSwitcher
 // can correctly detect and style the active tab.
@@ -50,6 +54,7 @@ export class PlotgridView extends ItemView {
     private canvasEl: HTMLDivElement | null = null;
     private selectedRow: number | null = null;
     private selectedCol: number | null = null;
+    private renderedRowIndices: number[] = [];
     private inspectorComponent: InspectorComponent | null = null;
     private inspectorEl: HTMLElement | null = null;
     private filtersComponent: FiltersComponent | null = null;
@@ -302,7 +307,7 @@ export class PlotgridView extends ItemView {
         if (this.saveDebounce) window.clearTimeout(this.saveDebounce);
         this.saveProjectKey = projectKey;
         // debounce and call plugin-level save API if available
-        const timerId = window.setTimeout(async () => {
+        const timerId = window.setTimeout( () => runAsyncCallback(async () => {
             const savePromise = (async () => {
                 try {
                     if (this.getProjectKey() !== projectKey) return;
@@ -327,7 +332,7 @@ export class PlotgridView extends ItemView {
                     this.saveProjectKey = null;
                 }
             }
-        }, 500);
+        }), 500);
         this.saveDebounce = timerId;
     }
 
@@ -499,17 +504,13 @@ export class PlotgridView extends ItemView {
 
     private buildLayout(container: HTMLElement) {
         this.wrapperEl = container.createDiv('plot-grid-wrapper');
-        this.wrapperEl.setCssStyles({
-            display: 'flex',
-            flexDirection: 'column',
-            height: '100%',
-        });
+        applyStaticStyleClasses(this.wrapperEl, [{ property: "display", className: "sl-generated-style-display-flex" }, { property: "flex-direction", className: "sl-generated-style-flex-direction-column" }, { property: "height", className: "sl-generated-style-height-100" }]);
         // make focusable for keyboard navigation
         this.wrapperEl.tabIndex = 0;
         this.wrapperEl.addEventListener('keydown', (e) => this.onKeyDown(e as KeyboardEvent));
 
         const toolbar = this.wrapperEl.createDiv('story-line-toolbar plot-grid-toolbar');
-        toolbar.setCssStyles({ flex: '0 0 auto' });
+        applyStaticStyleClasses(toolbar, [{ property: "flex", className: "sl-generated-style-flex-0-0-auto" }]);
 
         // Filter bar (shared component, same as Board/Timeline)
         const filterContainer = this.wrapperEl.createDiv('story-line-filters-container');
@@ -529,38 +530,32 @@ export class PlotgridView extends ItemView {
         }
 
         this.scrollAreaEl = this.wrapperEl.createDiv('plot-grid-scroll-area');
-        this.scrollAreaEl.setCssStyles({
-            flex: '1 1 auto',
-            overflow: 'auto',
-            position: 'relative',
-        });
+        applyStaticStyleClasses(this.scrollAreaEl, [{ property: "flex", className: "sl-generated-style-flex-1-1-auto" }, { property: "overflow", className: "sl-generated-style-overflow-auto" }, { property: "position", className: "sl-generated-style-position-relative" }]);
         enableDragToPan(this.scrollAreaEl);
 
         this.canvasEl = this.scrollAreaEl.createDiv('plot-grid-canvas');
-        this.canvasEl.setCssStyles({ position: 'relative' });
+        applyStaticStyleClasses(this.canvasEl, [{ property: "position", className: "sl-generated-style-position-relative" }]);
         // Use CSS zoom instead of transform: scale() — transforms break position: sticky
-        this.canvasEl.setCssStyles({
-            width: '100%',
-            boxSizing: 'border-box',
-        });
+        applyStaticStyleClasses(this.canvasEl, [{ property: "width", className: "sl-generated-style-width-100" }, { property: "box-sizing", className: "sl-generated-style-box-sizing-border-box" }]);
 
         // Inspector sidebar (same pattern as BoardView)
         this.inspectorEl = this.wrapperEl.createDiv('story-line-inspector-panel');
-        this.inspectorEl.setCssStyles({ display: 'none' });
+        applyStaticStyleClasses(this.inspectorEl, [{ property: "display", className: "sl-generated-style-display-none" }]);
         const sceneManager = this.plugin?.sceneManager as SceneManager | undefined;
+        const plotlineColorResolver: PlotlineColorResolver | null = makePlotlineColorResolver(this.plugin, 'plotgrid');
         if (sceneManager && this.plugin) {
             this.inspectorComponent = new InspectorComponent(
                 this.inspectorEl,
                 this.plugin,
                 sceneManager,
                 {
-                    onEdit: (scene) => this.openScene(scene),
-                    onDelete: (scene) => this.deleteScene(scene),
+                    onEdit: (scene) => runAsyncCallback(() => this.openScene(scene)),
+                    onDelete: (scene) => runAsyncCallback(() => this.deleteScene(scene)),
                     onRefresh: () => this.renderGrid(),
-                    onStatusChange: async (scene, status) => {
+                    onStatusChange:  (scene, status) => runAsyncCallback(async () => {
                         await sceneManager.updateScene(scene.filePath, { status });
                         this.renderGrid();
-                    },
+                    }),
                 }
             );
         }
@@ -586,21 +581,13 @@ export class PlotgridView extends ItemView {
 
         const controls = toolbar.createDiv('story-line-toolbar-controls');
         // add a small left margin so there's a bit more space between the view switcher and action buttons
-        controls.setCssStyles({ marginLeft: '24px' });
+        applyStaticStyleClasses(controls, [{ property: "margin-left", className: "sl-generated-style-margin-left-24px" }]);
 
         const left = controls.createDiv('plot-grid-toolbar-left');
-        left.setCssStyles({
-            display: 'flex',
-            alignItems: 'center',
-            gap: '2px',
-        });
+        applyStaticStyleClasses(left, [{ property: "display", className: "sl-generated-style-display-flex" }, { property: "align-items", className: "sl-generated-style-align-items-center" }, { property: "gap", className: "sl-generated-style-gap-2px" }]);
 
         const actions = controls.createDiv('plot-grid-toolbar-actions');
-        actions.setCssStyles({
-            display: 'flex',
-            gap: '2px',
-            marginLeft: 'auto',
-        });
+        applyStaticStyleClasses(actions, [{ property: "display", className: "sl-generated-style-display-flex" }, { property: "gap", className: "sl-generated-style-gap-2px" }, { property: "margin-left", className: "sl-generated-style-margin-left-auto" }]);
 
         // Toolbar icon styling lives in styles.css under `.plot-grid-toolbar`.
 
@@ -612,12 +599,7 @@ export class PlotgridView extends ItemView {
 
         // Separator between Sync and Add Row/Column
         const syncSep = left.createDiv();
-        syncSep.setCssStyles({
-            width: '1px',
-            height: '18px',
-            background: 'var(--background-modifier-border)',
-            margin: '0 4px',
-        });
+        applyStaticStyleClasses(syncSep, [{ property: "width", className: "sl-generated-style-width-1px" }, { property: "height", className: "sl-generated-style-height-18px" }, { property: "background", className: "sl-generated-style-background-var-background-modifier-border" }, { property: "margin", className: "sl-generated-style-margin-0-4px" }]);
 
         // Add Row / Add Column buttons
         const addRowBtn = left.createEl('button', { cls: 'clickable-icon' });
@@ -656,21 +638,18 @@ export class PlotgridView extends ItemView {
             obsidian.setIcon(autoNoteBtn, 'sticky-note');
             attachTooltip(autoNoteBtn, autoNoteLabel);
             if (this.plugin.settings.plotgridAutoNote) {
-                autoNoteBtn.setCssStyles({ color: 'var(--interactive-accent)' });
+                applyStaticStyleClasses(autoNoteBtn, [{ property: "color", className: "sl-generated-style-color-var-interactive-accent" }]);
             }
-            autoNoteBtn.addEventListener('click', async () => {
+            autoNoteBtn.addEventListener('click',  () => runAsyncCallback(async () => {
                 this.plugin!.settings.plotgridAutoNote = !this.plugin!.settings.plotgridAutoNote;
                 await this.plugin!.saveSettings();
                 this.renderToolbar();
-            });
+            }));
         }
 
         // Formatting controls (moved to the right actions area so B/I move right)
         const fmtGroup = actions.createDiv('plot-grid-formatting-group');
-        fmtGroup.setCssStyles({
-            display: 'flex',
-            gap: '2px',
-        });
+        applyStaticStyleClasses(fmtGroup, [{ property: "display", className: "sl-generated-style-display-flex" }, { property: "gap", className: "sl-generated-style-gap-2px" }]);
 
         const boldBtn = fmtGroup.createEl('button', { cls: 'clickable-icon' });
         obsidian.setIcon(boldBtn, 'bold');
@@ -684,12 +663,7 @@ export class PlotgridView extends ItemView {
 
         const alignSelect = fmtGroup.createEl('select', { cls: 'plot-grid-align-select' });
         alignSelect.addClass('dropdown');
-        alignSelect.setCssStyles({
-            width: '96px',
-            minWidth: '96px',
-            paddingRight: '28px',
-            boxSizing: 'border-box',
-        });
+        applyStaticStyleClasses(alignSelect, [{ property: "width", className: "sl-generated-style-width-96px" }, { property: "min-width", className: "sl-generated-style-min-width-96px" }, { property: "padding-right", className: "sl-generated-style-padding-right-28px" }, { property: "box-sizing", className: "sl-generated-style-box-sizing-border-box" }]);
         alignSelect.title = 'Alignment for selection';
         const alignPlaceholder = alignSelect.createEl('option', { text: 'Align', value: '' });
         alignPlaceholder.disabled = true;
@@ -740,21 +714,14 @@ export class PlotgridView extends ItemView {
 
         const zoomLabel = actions.createSpan({ cls: 'plot-grid-zoom-label', text: Math.round(this.data.zoom * 100) + '%' });
         // Keep the label fixed width so the control doesn't jump when digits change (e.g. 100% -> 99%)
-        zoomLabel.setCssStyles({
-            display: 'inline-block',
-            width: '40px',
-            minWidth: '40px',
-            textAlign: 'center',
-            alignSelf: 'center',
-            cursor: 'text',
-        });
+        applyStaticStyleClasses(zoomLabel, [{ property: "display", className: "sl-generated-style-display-inline-block" }, { property: "width", className: "sl-generated-style-width-40px" }, { property: "min-width", className: "sl-generated-style-min-width-40px" }, { property: "text-align", className: "sl-generated-style-text-align-center" }, { property: "align-self", className: "sl-generated-style-align-self-center" }, { property: "cursor", className: "sl-generated-style-cursor-text" }]);
         zoomLabel.title = 'Click to edit zoom %';
         zoomLabel.addEventListener('click', (ev) => {
             ev.stopPropagation();
             // Create input on the label's parent, then replace the label.
             const inp = (zoomLabel.parentElement ?? actions).createEl('input', { type: 'text' });
             inp.value = Math.round(this.data.zoom * 100).toString();
-            inp.setCssStyles({ width: '56px' });
+            applyStaticStyleClasses(inp, [{ property: "width", className: "sl-generated-style-width-56px" }]);
             // Guard against re-entering renderToolbar when the input has
             // already been detached (Enter commits, then blur fires while
             // the toolbar is being rebuilt — the DOMException about
@@ -814,70 +781,45 @@ export class PlotgridView extends ItemView {
             const btns = toolbar.querySelectorAll('.icon-button');
             btns.forEach((b) => {
                 const btn = b as HTMLElement;
-                btn.setCssStyles({
-                    background: 'transparent',
-                    backgroundColor: 'transparent',
-                    backgroundImage: 'none',
-                    border: 'none',
-                    boxShadow: 'none',
-                    outline: 'none',
-                    minWidth: '0',
-                    width: 'auto',
-                    height: 'auto',
-                    padding: '2px',
-                    borderRadius: '0',
-                });
+                applyStaticStyleClasses(btn, [{ property: "background", className: "sl-generated-style-background-transparent" }, { property: "background-color", className: "sl-generated-style-background-color-transparent" }, { property: "background-image", className: "sl-generated-style-background-image-none" }, { property: "border", className: "sl-generated-style-border-none" }, { property: "box-shadow", className: "sl-generated-style-box-shadow-none" }, { property: "outline", className: "sl-generated-style-outline-none" }, { property: "min-width", className: "sl-generated-style-min-width-0" }, { property: "width", className: "sl-generated-style-width-auto" }, { property: "height", className: "sl-generated-style-height-auto" }, { property: "padding", className: "sl-generated-style-padding-2px" }, { property: "border-radius", className: "sl-generated-style-border-radius-0" }]);
                 // set the inner lucide holder and svg size
                 const holder = btn.querySelector('i[data-lucide]') as HTMLElement | null;
                 if (holder) {
-                    holder.setCssStyles({
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        background: 'transparent',
-                        transition: 'transform 120ms ease, background-color 120ms ease, opacity 120ms ease',
-                    });
+                    applyStaticStyleClasses(holder, [{ property: "display", className: "sl-generated-style-display-inline-flex" }, { property: "align-items", className: "sl-generated-style-align-items-center" }, { property: "justify-content", className: "sl-generated-style-justify-content-center" }, { property: "background", className: "sl-generated-style-background-transparent" }, { property: "transition", className: "sl-generated-style-transition-transform-120ms-ease-background-color" }]);
                     const svg = holder.querySelector('svg') as SVGElement | null;
                     if (svg) {
                         // Do not hard-set width/height — allow the app's icon sizing to control pixel dimensions so it matches BoardView
                         const svgEl = svg as unknown as { setCssStyles: (s: Record<string, string>) => void };
-                        svgEl.setCssStyles({ transition: 'transform 120ms ease, opacity 120ms ease' });
-                        svgEl.setCssStyles({ opacity: '0.95' });
-                        svgEl.setCssStyles({ display: 'block' });
+                        applyStaticStyleClasses(svgEl, [{ property: "transition", className: "sl-generated-style-transition-transform-120ms-ease-opacity-120ms-ea" }]);
+                        applyStaticStyleClasses(svgEl, [{ property: "opacity", className: "sl-generated-style-opacity-0-95" }]);
+                        applyStaticStyleClasses(svgEl, [{ property: "display", className: "sl-generated-style-display-block" }]);
                     }
                 }
                 // add hover and active feedback for each button
                 btn.addEventListener('mouseenter', () => {
                     try {
-                        btn.setCssStyles({
-                            backgroundColor: 'var(--sl-hover-overlay)',
-                            borderRadius: '6px',
-                        });
+                        applyStaticStyleClasses(btn, [{ property: "background-color", className: "sl-generated-style-background-color-var-sl-hover-overlay" }, { property: "border-radius", className: "sl-generated-style-border-radius-6px" }]);
                         const holder = btn.querySelector('i[data-lucide]') as HTMLElement | null;
-                        if (holder) holder.setCssStyles({ transform: 'scale(1.08)' });
+                        if (holder) applyStaticStyleClasses(holder, [{ property: "transform", className: "sl-generated-style-transform-scale-1-08" }]);
                     } catch (e) { /* cosmetic, safe to ignore */ }
                 });
                 btn.addEventListener('mouseleave', () => {
                     try {
-                        btn.setCssStyles({
-                            background: 'transparent',
-                            backgroundColor: 'transparent',
-                            borderRadius: '0',
-                        });
+                        applyStaticStyleClasses(btn, [{ property: "background", className: "sl-generated-style-background-transparent" }, { property: "background-color", className: "sl-generated-style-background-color-transparent" }, { property: "border-radius", className: "sl-generated-style-border-radius-0" }]);
                         const holder = btn.querySelector('i[data-lucide]') as HTMLElement | null;
-                        if (holder) holder.setCssStyles({ transform: '' });
+                        if (holder) applyStaticStyleClasses(holder, [], { transform: '' });
                     } catch (e) { /* cosmetic, safe to ignore */ }
                 });
                 btn.addEventListener('mousedown', () => {
                     try {
                         const holder = btn.querySelector('i[data-lucide]') as HTMLElement | null;
-                        if (holder) holder.setCssStyles({ transform: 'scale(0.96)' });
+                        if (holder) applyStaticStyleClasses(holder, [{ property: "transform", className: "sl-generated-style-transform-scale-0-96" }]);
                     } catch (e) { /* cosmetic, safe to ignore */ }
                 });
                 activeDocument.addEventListener('mouseup', () => {
                     try {
                         const holder = btn.querySelector('i[data-lucide]') as HTMLElement | null;
-                        if (holder) holder.setCssStyles({ transform: '' });
+                        if (holder) applyStaticStyleClasses(holder, [], { transform: '' });
                     } catch (e) { /* cosmetic, safe to ignore */ }
                 });
             });
@@ -897,7 +839,7 @@ export class PlotgridView extends ItemView {
             // Use CSS zoom instead of transform: scale() to preserve position: sticky
             (this.canvasEl.style as unknown as Record<string, unknown>).zoom = String(z);
             const totalWidth = this.computeTotalWidth();
-            this.canvasEl.setCssStyles({ width: totalWidth + 'px' });
+            applyStaticStyleClasses(this.canvasEl, [], { width: totalWidth + 'px' });
         }
         this.scheduleSave();
         const toolbar = this.wrapperEl?.querySelector('.plot-grid-toolbar') || this.wrapperEl?.querySelector('.story-line-toolbar');
@@ -1033,10 +975,12 @@ export class PlotgridView extends ItemView {
             k => { const v = (this.currentFilter as unknown as Record<string, unknown>)[k]; return v !== undefined && v !== '' && !(Array.isArray(v) && v.length === 0); }
         );
         let filteredPaths: Set<string> | null = null;
-        if (hasFilter && sceneManager) {
-            filteredPaths = new Set(
-                sceneManager.queryService.getFilteredScenes(this.currentFilter, undefined).map(s => s.filePath)
-            );
+        if ((hasFilter || getScopedVolume(this.app, activeProject ?? null)) && sceneManager) {
+            filteredPaths = new Set(filterScenesByVolume(
+                this.app,
+                activeProject ?? null,
+                sceneManager.queryService.getFilteredScenes(this.currentFilter, undefined),
+            ).map(s => s.filePath));
         }
 
         // Build a row display order based on current sort field
@@ -1085,6 +1029,7 @@ export class PlotgridView extends ItemView {
             if (!row.sourceId || row.sourceType !== 'auto') { visibleRows.add(ri); continue; }
             if (filteredPaths.has(row.sourceId)) visibleRows.add(ri);
         }
+        this.renderedRowIndices = rowIndices.filter(index => visibleRows.has(index));
 
         // ── Build act/chapter divider positions (visible rows only) ──
         const dividersBefore = new Map<number, Array<{type: 'act'|'chapter', label: string, key: string}>>();
@@ -1171,35 +1116,17 @@ export class PlotgridView extends ItemView {
         if (this.data.columns.length === 0) colTemplate = '1fr';
         if (this.data.rows.length === 0) rowTemplate = '1fr';
 
-        this.canvasEl.setCssStyles({
-            display: 'grid',
-            gridTemplateColumns: colTemplate,
-            gridTemplateRows: rowTemplate,
-        });
+        applyStaticStyleClasses(this.canvasEl, [{ property: "display", className: "sl-generated-style-display-grid" }], { gridTemplateColumns: colTemplate, gridTemplateRows: rowTemplate });
         // If there are no columns, allow the canvas to stretch to the container width.
-        if (this.data.columns.length === 0) this.canvasEl.setCssStyles({ width: '100%' });
-        else this.canvasEl.setCssStyles({ width: this.computeTotalWidth() + 'px' });
+        if (this.data.columns.length === 0) applyStaticStyleClasses(this.canvasEl, [{ property: "width", className: "sl-generated-style-width-100" }]);
+        else applyStaticStyleClasses(this.canvasEl, [], { width: this.computeTotalWidth() + 'px' });
 
         const corner = this.canvasEl.createDiv('plot-grid-corner');
         corner.setAttr('data-type', 'corner');
-        corner.setCssStyles({
-            position: (this.data.stickyHeaders === false) ? 'relative' : 'sticky',
-            top: '0',
-            left: '0',
-            zIndex: '11',
-            background: 'var(--background-modifier-hover)',
-            border: '1px solid var(--sl-border-subtle)',
-        });
+        applyStaticStyleClasses(corner, [{ property: "top", className: "sl-generated-style-top-0" }, { property: "left", className: "sl-generated-style-left-0" }, { property: "z-index", className: "sl-generated-style-z-index-11" }, { property: "background", className: "sl-generated-style-background-var-background-modifier-hover" }, { property: "border", className: "sl-generated-style-border-1px-solid-var-sl-border-subtle" }], { position: (this.data.stickyHeaders === false) ? 'relative' : 'sticky' });
 
         const labelColumnHandle = corner.createDiv('plot-label-col-resize-handle');
-        labelColumnHandle.setCssStyles({
-            position: 'absolute',
-            right: '0',
-            top: '0',
-            bottom: '0',
-            width: '6px',
-            cursor: 'col-resize',
-        });
+        applyStaticStyleClasses(labelColumnHandle, [{ property: "position", className: "sl-generated-style-position-absolute" }, { property: "right", className: "sl-generated-style-right-0" }, { property: "top", className: "sl-generated-style-top-0" }, { property: "bottom", className: "sl-generated-style-bottom-0" }, { property: "width", className: "sl-generated-style-width-6px" }, { property: "cursor", className: "sl-generated-style-cursor-col-resize" }]);
         labelColumnHandle.draggable = false;
         labelColumnHandle.addEventListener('mousedown', (ev) => {
             ev.stopPropagation();
@@ -1207,7 +1134,7 @@ export class PlotgridView extends ItemView {
         });
 
         // corner context menu (Reset grid moved here)
-        corner.addEventListener('contextmenu', async (evt) => {
+        corner.addEventListener('contextmenu',  (evt) => runAsyncCallback(async () => {
             evt.preventDefault();
             const menu = new Menu();
             menu.addItem((it) => it.setTitle('Reset grid').onClick(() => {
@@ -1221,12 +1148,12 @@ export class PlotgridView extends ItemView {
                         const btns = contentEl.createDiv();
                         const ok = btns.createEl('button', { text: 'Reset' });
                         const cancel = btns.createEl('button', { text: 'Cancel' });
-                        ok.addEventListener('click', async () => {
+                        ok.addEventListener('click',  () => runAsyncCallback(async () => {
                             ok.disabled = true;
                             cancel.disabled = true;
                             await this.onConfirm();
                             this.close();
-                        });
+                        }));
                         cancel.addEventListener('click', () => this.close());
                     }
                 }
@@ -1243,37 +1170,31 @@ export class PlotgridView extends ItemView {
             }
             if (projectKey && !this.isCurrentProject(projectKey)) return;
             menu.showAtMouseEvent(evt);
-        });
+        }));
 
         for (let ci = 0; ci < this.data.columns.length; ci++) {
             const col = this.data.columns[ci];
             const el = this.canvasEl.createDiv('plot-grid-col-header');
-            el.setCssStyles({
-                position: (this.data.stickyHeaders === false) ? 'relative' : 'sticky',
-                top: '0',
-                zIndex: '10',
-                background: col.headerBgColor || col.bgColor || 'var(--background-secondary)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                border: '1px solid var(--sl-border-subtle)',
-                userSelect: 'none',
-            });
+            applyStaticStyleClasses(el, [{ property: "top", className: "sl-generated-style-top-0" }, { property: "z-index", className: "sl-generated-style-z-index-10" }, { property: "display", className: "sl-generated-style-display-flex" }, { property: "align-items", className: "sl-generated-style-align-items-center" }, { property: "justify-content", className: "sl-generated-style-justify-content-center" }, { property: "border", className: "sl-generated-style-border-1px-solid-var-sl-border-subtle" }, { property: "user-select", className: "sl-generated-style-user-select-none" }], { position: (this.data.stickyHeaders === false) ? 'relative' : 'sticky', background: col.headerBgColor || col.bgColor || 'var(--background-secondary)' });
+            if (col.sourceType === 'auto' && col.sourceKind === 'tags'
+                && this.plugin?.arcManager.getByName(col.sourceId || '')?.offPage === true) {
+                el.addClass('plot-grid-off-page-header');
+            }
             el.textContent = col.label;
-            if (col.textColor) el.setCssStyles({ color: col.textColor });
-            else { const _bg = col.headerBgColor || col.bgColor; if (_bg && _bg.startsWith('#')) el.setCssStyles({ color: contrastTextColor(_bg) }); }
-            if (col.bold) el.setCssStyles({ fontWeight: '600' });
-            if (col.italic) el.setCssStyles({ fontStyle: 'italic' });
+            if (col.sourceType === 'auto' && col.sourceKind === 'tags' && col.sourceId) {
+                applyPlotlineStripe(el, [col.sourceId], plotlineColorResolver as PlotlineColorResolver | null);
+            }
+            if (col.textColor) applyStaticStyleClasses(el, [], { color: col.textColor });
+            else { const _bg = col.headerBgColor || col.bgColor; if (_bg && _bg.startsWith('#')) applyStaticStyleClasses(el, [], { color: contrastTextColor(_bg) }); }
+            if (col.bold) applyStaticStyleClasses(el, [{ property: "font-weight", className: "sl-generated-style-font-weight-600" }]);
+            if (col.italic) applyStaticStyleClasses(el, [{ property: "font-style", className: "sl-generated-style-font-style-italic" }]);
 
             // allow naming like cells: double-click to edit label
             el.addEventListener('dblclick', (ev) => {
                 ev.stopPropagation();
                 const inp = el.createEl('input', { type: 'text' });
                 inp.value = col.label;
-                inp.setCssStyles({
-                    width: '100%',
-                    boxSizing: 'border-box',
-                });
+                applyStaticStyleClasses(inp, [{ property: "width", className: "sl-generated-style-width-100" }, { property: "box-sizing", className: "sl-generated-style-box-sizing-border-box" }]);
                 el.empty();
                 el.appendChild(inp);
                 inp.focus();
@@ -1293,7 +1214,7 @@ export class PlotgridView extends ItemView {
             });
             if (col.sourceType === 'auto' && col.sourceKind && col.sourceKind !== 'tags') {
                 el.title = `${col.label} (click to open)`;
-                el.setCssStyles({ cursor: 'pointer' });
+                applyStaticStyleClasses(el, [{ property: "cursor", className: "sl-generated-style-cursor-pointer" }]);
             }
 
             // enable drag-to-reorder for columns
@@ -1315,14 +1236,7 @@ export class PlotgridView extends ItemView {
 
             // resize handle for column
             const colHandle = el.createDiv('plot-col-resize-handle');
-            colHandle.setCssStyles({
-                position: 'absolute',
-                right: '0',
-                top: '0',
-                bottom: '0',
-                width: '6px',
-                cursor: 'col-resize',
-            });
+            applyStaticStyleClasses(colHandle, [{ property: "position", className: "sl-generated-style-position-absolute" }, { property: "right", className: "sl-generated-style-right-0" }, { property: "top", className: "sl-generated-style-top-0" }, { property: "bottom", className: "sl-generated-style-bottom-0" }, { property: "width", className: "sl-generated-style-width-6px" }, { property: "cursor", className: "sl-generated-style-cursor-col-resize" }]);
             colHandle.draggable = false;
             colHandle.addEventListener('mousedown', (ev) => { ev.stopPropagation(); this.startColResize(ev as MouseEvent, ci); });
 
@@ -1334,7 +1248,7 @@ export class PlotgridView extends ItemView {
                     const modal = new Modal(this.app);
                     modal.titleEl.setText('Rename column');
                     const inp = modal.contentEl.createEl('input', { type: 'text', cls: 'plot-grid-rename-input' });
-                    inp.setCssStyles({ width: '100%' });
+                    applyStaticStyleClasses(inp, [{ property: "width", className: "sl-generated-style-width-100" }]);
                     inp.value = col.label;
                     const commitRename = () => {
                         const liveCol = this.data.columns[ci];
@@ -1343,7 +1257,7 @@ export class PlotgridView extends ItemView {
                     };
                     inp.addEventListener('keydown', (ke) => { if (ke.key === 'Enter') commitRename(); });
                     const btn = modal.contentEl.createEl('button', { text: 'OK', cls: 'mod-cta' });
-                    btn.setCssStyles({ marginTop: '8px' });
+                    applyStaticStyleClasses(btn, [{ property: "margin-top", className: "sl-generated-style-margin-top-8px" }]);
                     btn.addEventListener('click', () => commitRename());
                     modal.open();
                     inp.focus();
@@ -1356,19 +1270,19 @@ export class PlotgridView extends ItemView {
                     for (let ri = 0; ri < this.data.rows.length; ri++) { const e = this.getCellElement(ri, ci); if (e) els.push(e); }
                     const prevs = els.map(e => e.style.background);
                     const prevHeaderBg = header ? header.style.background : null;
-                    this.chooseColor(this.data.columns[ci].bgColor || this.defaultBgColor(), (c) => { if (c === null) { els.forEach((e,i) => e.setCssStyles({ background: prevs[i] })); if (header && prevHeaderBg !== null) header.setCssStyles({ background: prevHeaderBg }); return; } this.data.columns[ci].bgColor = c || ''; this.scheduleSave(); this.renderGrid(); for (let ri=0; ri<this.data.rows.length; ri++) this.flashElement(this.getCellElement(ri, ci)); }, (preview) => { if (preview === null) { els.forEach((e,i) => e.setCssStyles({ background: prevs[i] })); if (header && prevHeaderBg !== null) header.setCssStyles({ background: prevHeaderBg }); } else { els.forEach(e => e.setCssStyles({ background: preview })); if (header) header.setCssStyles({ background: preview }); } });
+                    this.chooseColor(this.data.columns[ci].bgColor || this.defaultBgColor(), (c) => { if (c === null) { els.forEach((e,i) => applyStaticStyleClasses(e, [], { background: prevs[i] })); if (header && prevHeaderBg !== null) applyStaticStyleClasses(header, [], { background: prevHeaderBg }); return; } this.data.columns[ci].bgColor = c || ''; this.scheduleSave(); this.renderGrid(); for (let ri=0; ri<this.data.rows.length; ri++) this.flashElement(this.getCellElement(ri, ci)); }, (preview) => { if (preview === null) { els.forEach((e,i) => applyStaticStyleClasses(e, [], { background: prevs[i] })); if (header && prevHeaderBg !== null) applyStaticStyleClasses(header, [], { background: prevHeaderBg }); } else { els.forEach(e => applyStaticStyleClasses(e, [], { background: preview })); if (header) applyStaticStyleClasses(header, [], { background: preview }); } });
                 }));
                 menu.addItem((item) => item.setTitle('Set header colour???').onClick(() => {
                     const header = this.canvasEl?.querySelectorAll('.plot-grid-col-header')[ci] as HTMLElement | undefined;
                     const prevHeaderBg = header ? header.style.background : null;
                     this.chooseColor(this.data.columns[ci].headerBgColor || this.data.columns[ci].bgColor || this.defaultBgColor(), (c) => {
-                        if (c === null) { if (header && prevHeaderBg !== null) header.setCssStyles({ background: prevHeaderBg }); return; }
+                        if (c === null) { if (header && prevHeaderBg !== null) applyStaticStyleClasses(header, [], { background: prevHeaderBg }); return; }
                         this.data.columns[ci].headerBgColor = c || '';
                         this.scheduleSave(); this.renderGrid();
                         if (header) this.flashElement(header);
                     }, (preview) => {
-                        if (preview === null) { if (header && prevHeaderBg !== null) header.setCssStyles({ background: prevHeaderBg }); }
-                        else { if (header) header.setCssStyles({ background: preview }); }
+                        if (preview === null) { if (header && prevHeaderBg !== null) applyStaticStyleClasses(header, [], { background: prevHeaderBg }); }
+                        else { if (header) applyStaticStyleClasses(header, [], { background: preview }); }
                     });
                 }));
                 menu.addSeparator();
@@ -1389,12 +1303,7 @@ export class PlotgridView extends ItemView {
                 for (const d of divs) {
                     const divEl = this.canvasEl.createDiv(`plot-grid-divider plot-grid-divider-${d.type}`);
                     const isCollapsed = this.data.collapsedSections?.[d.key] === true;
-                    divEl.setCssStyles({
-                        gridColumn: `1 / ${colCount + 1}`,
-                        position: (this.data.stickyHeaders === false) ? 'relative' : 'sticky',
-                        left: '0',
-                        zIndex: '8',
-                    });
+                    applyStaticStyleClasses(divEl, [{ property: "left", className: "sl-generated-style-left-0" }, { property: "z-index", className: "sl-generated-style-z-index-8" }], { gridColumn: `1 / ${colCount + 1}`, position: (this.data.stickyHeaders === false) ? 'relative' : 'sticky' });
                     divEl.setAttr('role', 'button');
                     divEl.setAttr('tabindex', '0');
                     divEl.setAttr('aria-expanded', String(!isCollapsed));
@@ -1422,29 +1331,24 @@ export class PlotgridView extends ItemView {
 
             const row = this.data.rows[ri];
             const rowEl = this.canvasEl.createDiv('plot-grid-row-header');
-            rowEl.setCssStyles({
-                position: (this.data.stickyHeaders === false) ? 'relative' : 'sticky',
-                left: '0',
-                zIndex: '9',
-                background: row.headerBgColor || row.bgColor || 'var(--background-secondary)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                border: '1px solid var(--sl-border-subtle)',
-                userSelect: 'none',
-            });
+            applyStaticStyleClasses(rowEl, [{ property: "left", className: "sl-generated-style-left-0" }, { property: "z-index", className: "sl-generated-style-z-index-9" }, { property: "display", className: "sl-generated-style-display-flex" }, { property: "align-items", className: "sl-generated-style-align-items-center" }, { property: "justify-content", className: "sl-generated-style-justify-content-center" }, { property: "border", className: "sl-generated-style-border-1px-solid-var-sl-border-subtle" }, { property: "user-select", className: "sl-generated-style-user-select-none" }], { position: (this.data.stickyHeaders === false) ? 'relative' : 'sticky', background: row.headerBgColor || row.bgColor || 'var(--background-secondary)' });
             rowEl.textContent = row.label;
-            if (row.textColor) rowEl.setCssStyles({ color: row.textColor });
-            else { const _bg = row.headerBgColor || row.bgColor; if (_bg && _bg.startsWith('#')) rowEl.setCssStyles({ color: contrastTextColor(_bg) }); }
-            if (row.bold) rowEl.setCssStyles({ fontWeight: '600' });
-            if (row.italic) rowEl.setCssStyles({ fontStyle: 'italic' });
+            if (row.textColor) applyStaticStyleClasses(rowEl, [], { color: row.textColor });
+            else { const _bg = row.headerBgColor || row.bgColor; if (_bg && _bg.startsWith('#')) applyStaticStyleClasses(rowEl, [], { color: contrastTextColor(_bg) }); }
+            if (row.bold) applyStaticStyleClasses(rowEl, [{ property: "font-weight", className: "sl-generated-style-font-weight-600" }]);
+            if (row.italic) applyStaticStyleClasses(rowEl, [{ property: "font-style", className: "sl-generated-style-font-style-italic" }]);
 
             // Status color indicator on left border
             if (row.sourceType === 'auto' && row.sourceId && sceneManager) {
                 const rowScene = sceneManager.getScene(row.sourceId);
                 if (rowScene) {
                     const statusCfg = resolveStatusCfg(rowScene.status || 'idea');
-                    rowEl.setCssStyles({ borderLeft: `4px solid ${statusCfg.color}` });
+                    applyStaticStyleClasses(rowEl, [], { borderLeft: `4px solid ${statusCfg.color}` });
+                    if (rowScene.arcAnchor) {
+                        const arcBadge = rowEl.createSpan({ cls: 'scene-card-arc-point-badge' });
+                        obsidian.setIcon(arcBadge.createSpan(), 'diamond');
+                        arcBadge.title = 'Arc point';
+                    }
                 }
             }
 
@@ -1454,10 +1358,7 @@ export class PlotgridView extends ItemView {
                 rowEl.draggable = false;
                 const inp = rowEl.createEl('input', { type: 'text' });
                 inp.value = row.label;
-                inp.setCssStyles({
-                    width: '100%',
-                    boxSizing: 'border-box',
-                });
+                applyStaticStyleClasses(inp, [{ property: "width", className: "sl-generated-style-width-100" }, { property: "box-sizing", className: "sl-generated-style-box-sizing-border-box" }]);
                 rowEl.empty();
                 rowEl.appendChild(inp);
                 inp.focus();
@@ -1476,8 +1377,8 @@ export class PlotgridView extends ItemView {
                     if (clickTimer) window.clearTimeout(clickTimer);
                     clickTimer = window.setTimeout(() => {
                         clickTimer = null;
-                        const file = this.app.vault.getAbstractFileByPath(row.sourceId!) as TFile | null;
-                        if (file) this.app.workspace.getLeaf('tab').openFile(file, { state: { mode: 'source', source: false } });
+                        const file = this.app.vault.getAbstractFileByPath(row.sourceId!);
+                        if (file instanceof TFile) this.app.workspace.getLeaf('tab').openFile(file, { state: { mode: 'source', source: false } });
                     }, 250);
                     return;
                 }
@@ -1488,7 +1389,7 @@ export class PlotgridView extends ItemView {
             });
             if (row.sourceType === 'auto' && row.sourceId) {
                 rowEl.title = `${row.label} (click to open)`;
-                rowEl.setCssStyles({ cursor: 'pointer' });
+                applyStaticStyleClasses(rowEl, [{ property: "cursor", className: "sl-generated-style-cursor-pointer" }]);
             }
 
             // enable drag-to-reorder for rows
@@ -1510,14 +1411,7 @@ export class PlotgridView extends ItemView {
 
             // resize handle for row
             const rowHandle = rowEl.createDiv('plot-row-resize-handle');
-            rowHandle.setCssStyles({
-                position: 'absolute',
-                left: '0',
-                right: '0',
-                bottom: '0',
-                height: '6px',
-                cursor: 'row-resize',
-            });
+            applyStaticStyleClasses(rowHandle, [{ property: "position", className: "sl-generated-style-position-absolute" }, { property: "left", className: "sl-generated-style-left-0" }, { property: "right", className: "sl-generated-style-right-0" }, { property: "bottom", className: "sl-generated-style-bottom-0" }, { property: "height", className: "sl-generated-style-height-6px" }, { property: "cursor", className: "sl-generated-style-cursor-row-resize" }]);
             rowHandle.draggable = false;
             rowHandle.addEventListener('mousedown', (ev) => { ev.stopPropagation(); this.startRowResize(ev as MouseEvent, ri); });
 
@@ -1529,7 +1423,7 @@ export class PlotgridView extends ItemView {
                     const modal = new Modal(this.app);
                     modal.titleEl.setText('Rename row');
                     const inp = modal.contentEl.createEl('input', { type: 'text', cls: 'plot-grid-rename-input' });
-                    inp.setCssStyles({ width: '100%' });
+                    applyStaticStyleClasses(inp, [{ property: "width", className: "sl-generated-style-width-100" }]);
                     inp.value = row.label;
                     const commitRename = () => {
                         const liveRow = this.data.rows[ri];
@@ -1538,7 +1432,7 @@ export class PlotgridView extends ItemView {
                     };
                     inp.addEventListener('keydown', (ke) => { if (ke.key === 'Enter') commitRename(); });
                     const btn = modal.contentEl.createEl('button', { text: 'OK', cls: 'mod-cta' });
-                    btn.setCssStyles({ marginTop: '8px' });
+                    applyStaticStyleClasses(btn, [{ property: "margin-top", className: "sl-generated-style-margin-top-8px" }]);
                     btn.addEventListener('click', () => commitRename());
                     modal.open();
                     inp.focus();
@@ -1551,19 +1445,19 @@ export class PlotgridView extends ItemView {
                     const prevs = els.map(e => e.style.background);
                     const header = this.canvasEl?.querySelectorAll('.plot-grid-row-header')[ri] as HTMLElement | undefined;
                     const prevHeaderBg = header ? header.style.background : null;
-                    this.chooseColor(this.data.rows[ri].bgColor || this.defaultBgColor(), (c) => { if (c === null) { els.forEach((e,i) => e.setCssStyles({ background: prevs[i] })); if (header && prevHeaderBg !== null) header.setCssStyles({ background: prevHeaderBg }); return; } this.data.rows[ri].bgColor = c || ''; this.scheduleSave(); this.renderGrid(); for (let ci=0; ci<this.data.columns.length; ci++) this.flashElement(this.getCellElement(ri, ci)); }, (preview) => { if (preview === null) { els.forEach((e,i) => e.setCssStyles({ background: prevs[i] })); if (header && prevHeaderBg !== null) header.setCssStyles({ background: prevHeaderBg }); } else { els.forEach(e => e.setCssStyles({ background: preview })); if (header) header.setCssStyles({ background: preview }); } });
+                    this.chooseColor(this.data.rows[ri].bgColor || this.defaultBgColor(), (c) => { if (c === null) { els.forEach((e,i) => applyStaticStyleClasses(e, [], { background: prevs[i] })); if (header && prevHeaderBg !== null) applyStaticStyleClasses(header, [], { background: prevHeaderBg }); return; } this.data.rows[ri].bgColor = c || ''; this.scheduleSave(); this.renderGrid(); for (let ci=0; ci<this.data.columns.length; ci++) this.flashElement(this.getCellElement(ri, ci)); }, (preview) => { if (preview === null) { els.forEach((e,i) => applyStaticStyleClasses(e, [], { background: prevs[i] })); if (header && prevHeaderBg !== null) applyStaticStyleClasses(header, [], { background: prevHeaderBg }); } else { els.forEach(e => applyStaticStyleClasses(e, [], { background: preview })); if (header) applyStaticStyleClasses(header, [], { background: preview }); } });
                 }));
                 menu.addItem((item) => item.setTitle('Set header colour???').onClick(() => {
                     const header = this.canvasEl?.querySelectorAll('.plot-grid-row-header')[ri] as HTMLElement | undefined;
                     const prevHeaderBg = header ? header.style.background : null;
                     this.chooseColor(this.data.rows[ri].headerBgColor || this.data.rows[ri].bgColor || this.defaultBgColor(), (c) => {
-                        if (c === null) { if (header && prevHeaderBg !== null) header.setCssStyles({ background: prevHeaderBg }); return; }
+                        if (c === null) { if (header && prevHeaderBg !== null) applyStaticStyleClasses(header, [], { background: prevHeaderBg }); return; }
                         this.data.rows[ri].headerBgColor = c || '';
                         this.scheduleSave(); this.renderGrid();
                         if (header) this.flashElement(header);
                     }, (preview) => {
-                        if (preview === null) { if (header && prevHeaderBg !== null) header.setCssStyles({ background: prevHeaderBg }); }
-                        else { if (header) header.setCssStyles({ background: preview }); }
+                        if (preview === null) { if (header && prevHeaderBg !== null) applyStaticStyleClasses(header, [], { background: prevHeaderBg }); }
+                        else { if (header) applyStaticStyleClasses(header, [], { background: preview }); }
                     });
                 }));
                 menu.addSeparator();
@@ -1597,34 +1491,23 @@ export class PlotgridView extends ItemView {
                 // expose coordinates
                 cellEl.setAttr('data-row', String(ri));
                 cellEl.setAttr('data-col', String(ci));
-                cellEl.setCssStyles({
-                    minHeight: row.height + 'px',
-                    border: '1px solid var(--sl-grid-border)',
-                    padding: '6px 8px',
-                    boxSizing: 'border-box',
-                    whiteSpace: 'pre-wrap',
-                    overflow: 'hidden',
-                    cursor: 'default',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'flex-start',
-                });
+                applyStaticStyleClasses(cellEl, [{ property: "border", className: "sl-generated-style-border-1px-solid-var-sl-grid-border" }, { property: "padding", className: "sl-generated-style-padding-6px-8px" }, { property: "box-sizing", className: "sl-generated-style-box-sizing-border-box" }, { property: "white-space", className: "sl-generated-style-white-space-pre-wrap" }, { property: "overflow", className: "sl-generated-style-overflow-hidden" }, { property: "cursor", className: "sl-generated-style-cursor-default" }, { property: "display", className: "sl-generated-style-display-flex" }, { property: "flex-direction", className: "sl-generated-style-flex-direction-column" }, { property: "justify-content", className: "sl-generated-style-justify-content-flex-start" }], { minHeight: row.height + 'px' });
 
                 const bg = cell.bgColor || row.bgColor || col.bgColor || '';
                 if (bg) {
-                    cellEl.setCssStyles({ background: bg });
+                    applyStaticStyleClasses(cellEl, [], { background: bg });
                     // Auto-contrast text when no explicit textColor is set
                     if (!cell.textColor && bg.startsWith('#')) {
-                        cellEl.setCssStyles({ color: contrastTextColor(bg) });
+                        applyStaticStyleClasses(cellEl, [], { color: contrastTextColor(bg) });
                     }
                 }
-                if (cell.textColor) cellEl.setCssStyles({ color: cell.textColor });
-                if (cell.bold) cellEl.setCssStyles({ fontWeight: '600' });
-                if (cell.italic) cellEl.setCssStyles({ fontStyle: 'italic' });
-                cellEl.setCssStyles({ textAlign: cell.align });
+                if (cell.textColor) applyStaticStyleClasses(cellEl, [], { color: cell.textColor });
+                if (cell.bold) applyStaticStyleClasses(cellEl, [{ property: "font-weight", className: "sl-generated-style-font-weight-600" }]);
+                if (cell.italic) applyStaticStyleClasses(cellEl, [{ property: "font-style", className: "sl-generated-style-font-style-italic" }]);
+                applyStaticStyleClasses(cellEl, [], { textAlign: cell.align });
 
                 const contentEl = cellEl.createDiv({ cls: 'plot-grid-cell-content markdown-rendered' });
-                contentEl.setCssStyles({ flex: '1 1 auto' });
+                applyStaticStyleClasses(contentEl, [{ property: "flex", className: "sl-generated-style-flex-1-1-auto" }]);
                 if (cell.content) {
                     const cellComp = new Component(); cellComp.load();
                     void MarkdownRenderer.render(this.app, cell.content, contentEl, '', cellComp);
@@ -1633,10 +1516,7 @@ export class PlotgridView extends ItemView {
                 // Make plain-text cells (no linked scene) draggable
                 if (cell.content && !cell.linkedSceneId) {
                     cellEl.draggable = true;
-                    cellEl.setCssStyles({
-                        cursor: 'grab',
-                        userSelect: 'none',
-                    });
+                    applyStaticStyleClasses(cellEl, [{ property: "cursor", className: "sl-generated-style-cursor-grab" }, { property: "user-select", className: "sl-generated-style-user-select-none" }]);
                     cellEl.addEventListener('dragstart', (ev) => {
                         ev.dataTransfer?.setData('text/cell-source', key);
                         cellEl.addClass('dragging');
@@ -1668,14 +1548,11 @@ export class PlotgridView extends ItemView {
                             }
 
                             // Apply note bg to the entire cell
-                            cellEl.setCssStyles({
-                                background: noteBg,
-                                color: '#2b2510',
-                            });
+                            applyStaticStyleClasses(cellEl, [{ property: "color", className: "sl-generated-style-color-2b2510" }], { background: noteBg });
                             cellEl.addClass('pg-cell-note');
 
                             // Hide standard content div — replace with note body
-                            contentEl.setCssStyles({ display: 'none' });
+                            applyStaticStyleClasses(contentEl, [{ property: "display", className: "sl-generated-style-display-none" }]);
 
                             // "Note" label + optional origin so it's visually distinct from plain cell text
                             const noteLabel = cellEl.createDiv('pg-cell-note-label');
@@ -1696,10 +1573,7 @@ export class PlotgridView extends ItemView {
 
                             // Make the note draggable so it can be moved between cells
                             cellEl.draggable = true;
-                            cellEl.setCssStyles({
-                                cursor: 'grab',
-                                userSelect: 'none',
-                            });
+                            applyStaticStyleClasses(cellEl, [{ property: "cursor", className: "sl-generated-style-cursor-grab" }, { property: "user-select", className: "sl-generated-style-user-select-none" }]);
                             cellEl.addEventListener('dragstart', (ev) => {
                                 ev.dataTransfer?.setData('text/scene-path', scene.filePath);
                                 ev.dataTransfer?.setData('text/cell-source', key);
@@ -1711,6 +1585,7 @@ export class PlotgridView extends ItemView {
                         } else if (this.plugin?.settings.plotgridShowLinkedSceneCards ?? true) {
                         // Render mini scene card inside the cell when enabled.
                         const miniCard = cellEl.createDiv('plot-grid-mini-card');
+                        applyPlotlineStripe(miniCard, scene.tags, plotlineColorResolver as PlotlineColorResolver | null);
 
                         // Status icon + title row
                         const titleRow = miniCard.createDiv('pg-mini-title-row');
@@ -1719,6 +1594,11 @@ export class PlotgridView extends ItemView {
                         obsidian.setIcon(statusIcon, statusCfg.icon);
                         statusIcon.title = statusCfg.label;
                         titleRow.createSpan({ cls: 'pg-mini-title', text: scene.title || 'Untitled' });
+                        if (scene.arcAnchor) {
+                            const arcBadge = titleRow.createSpan({ cls: 'scene-card-arc-point-badge' });
+                            obsidian.setIcon(arcBadge.createSpan(), 'diamond');
+                            arcBadge.title = 'Arc point';
+                        }
 
                         // Meta row: description snippet
                         const metaRow = miniCard.createDiv('pg-mini-meta markdown-rendered');
@@ -1735,14 +1615,9 @@ export class PlotgridView extends ItemView {
 
                         // Keep cell content visible above the scene preview if there's text
                         if (cell.content) {
-                            contentEl.setCssStyles({
-                                order: '-1',
-                                marginBottom: '4px',
-                                fontSize: '11px',
-                                color: cell.textColor || 'var(--text-normal)',
-                            });
+                            applyStaticStyleClasses(contentEl, [{ property: "order", className: "sl-generated-style-order-1" }, { property: "margin-bottom", className: "sl-generated-style-margin-bottom-4px" }, { property: "font-size", className: "sl-generated-style-font-size-11px" }], { color: cell.textColor || 'var(--text-normal)' });
                         } else {
-                            contentEl.setCssStyles({ display: 'none' });
+                            applyStaticStyleClasses(contentEl, [{ property: "display", className: "sl-generated-style-display-none" }]);
                         }
 
                         // Make the mini card draggable so it can be moved between cells
@@ -1761,24 +1636,16 @@ export class PlotgridView extends ItemView {
                         const badge = cellEl.createDiv('plot-grid-linked-badge');
                         badge.textContent = '🔗';
                         badge.title = cell.linkedSceneId;
-                        badge.setCssStyles({
-                            position: 'absolute',
-                            top: '4px',
-                            right: '6px',
-                            cursor: 'pointer',
-                        });
+                        applyStaticStyleClasses(badge, [{ property: "position", className: "sl-generated-style-position-absolute" }, { property: "top", className: "sl-generated-style-top-4px" }, { property: "right", className: "sl-generated-style-right-6px" }, { property: "cursor", className: "sl-generated-style-cursor-pointer" }]);
                         badge.addEventListener('click', (ev) => {
                             ev.stopPropagation();
-                            const f = this.app.vault.getAbstractFileByPath(cell.linkedSceneId as string) as TFile | null;
-                            if (f) this.app.workspace.getLeaf('tab').openFile(f, { state: { mode: 'source', source: false } });
+                            const f = this.app.vault.getAbstractFileByPath(cell.linkedSceneId as string);
+                            if (f instanceof TFile) this.app.workspace.getLeaf('tab').openFile(f, { state: { mode: 'source', source: false } });
                             else new Notice('Linked file not found');
                         });
                         const sub = cellEl.createDiv('plot-grid-linked-subtitle');
                         sub.textContent = (cell.linkedSceneId.split('/').pop()?.replace('.md', '')) || '';
-                        sub.setCssStyles({
-                            fontSize: '11px',
-                            color: 'var(--text-muted)',
-                        });
+                        applyStaticStyleClasses(sub, [{ property: "font-size", className: "sl-generated-style-font-size-11px" }, { property: "color", className: "sl-generated-style-color-var-text-muted" }]);
                     }
                 }
 
@@ -2025,7 +1892,7 @@ export class PlotgridView extends ItemView {
                 cellEl.addEventListener('dragleave', () => {
                     cellEl.removeClass('plot-grid-drop-target');
                 });
-                cellEl.addEventListener('drop', async (ev) => {
+                cellEl.addEventListener('drop',  (ev) => runAsyncCallback(async () => {
                     ev.preventDefault();
                     cellEl.removeClass('plot-grid-drop-target');
                     const sourceKey = ev.dataTransfer?.getData('text/cell-source');
@@ -2069,7 +1936,7 @@ export class PlotgridView extends ItemView {
                         this.scheduleSave();
                         this.renderGrid();
                     }
-                });
+                }));
             }
         }
 
@@ -2077,17 +1944,7 @@ export class PlotgridView extends ItemView {
 
         if (this.data.rows.length === 0 && this.data.columns.length === 0) {
             const msg = this.canvasEl.createDiv('plot-grid-empty');
-            msg.setCssStyles({
-                position: 'relative',
-                width: '100%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                padding: '24px',
-                boxSizing: 'border-box',
-                maxWidth: '100%',
-                textAlign: 'left',
-            });
+            applyStaticStyleClasses(msg, [{ property: "position", className: "sl-generated-style-position-relative" }, { property: "width", className: "sl-generated-style-width-100" }, { property: "display", className: "sl-generated-style-display-flex" }, { property: "align-items", className: "sl-generated-style-align-items-center" }, { property: "justify-content", className: "sl-generated-style-justify-content-center" }, { property: "padding", className: "sl-generated-style-padding-24px" }, { property: "box-sizing", className: "sl-generated-style-box-sizing-border-box" }, { property: "max-width", className: "sl-generated-style-max-width-100" }, { property: "text-align", className: "sl-generated-style-text-align-left" }]);
             msg.textContent = "Use 'add row' and 'add column' to begin building your plot grid.";
         }
 
@@ -2137,37 +1994,37 @@ export class PlotgridView extends ItemView {
     private applySelectionVisuals() {
         if (!this.canvasEl) return;
         // clear any previous visual marks
-        this.canvasEl.querySelectorAll('.plot-grid-cell').forEach(n => (n as HTMLElement).setCssStyles({ outline: '', boxShadow: '' }));
-        this.canvasEl.querySelectorAll('.plot-grid-row-header, .plot-grid-col-header').forEach(n => (n as HTMLElement).setCssStyles({ boxShadow: '' }));
+        this.canvasEl.querySelectorAll('.plot-grid-cell').forEach(n => applyStaticStyleClasses((n as HTMLElement), [], { outline: '', boxShadow: '' }));
+        this.canvasEl.querySelectorAll('.plot-grid-row-header, .plot-grid-col-header').forEach(n => applyStaticStyleClasses((n as HTMLElement), [], { boxShadow: '' }));
 
         if (this.selectedRow !== null && this.selectedCol !== null) {
             const el = this.getCellElement(this.selectedRow, this.selectedCol);
-            if (el) el.setCssStyles({ boxShadow: 'inset 0 0 0 2px var(--interactive-accent)' });
+            if (el) applyStaticStyleClasses(el, [{ property: "box-shadow", className: "sl-generated-style-box-shadow-inset-0-0-0-2px-var-interactive-accen" }]);
         }
 
         if (this.selectedRow !== null) {
             const header = this.canvasEl.querySelectorAll('.plot-grid-row-header')[this.selectedRow] as HTMLElement | undefined;
-            if (header) header.setCssStyles({ boxShadow: 'inset 4px 0 0 var(--interactive-accent)' });
+            if (header) applyStaticStyleClasses(header, [{ property: "box-shadow", className: "sl-generated-style-box-shadow-inset-4px-0-0-var-interactive-accent" }]);
         }
 
         if (this.selectedCol !== null) {
             const header = this.canvasEl.querySelectorAll('.plot-grid-col-header')[this.selectedCol] as HTMLElement | undefined;
-            if (header) header.setCssStyles({ boxShadow: 'inset 0 4px 0 var(--interactive-accent)' });
+            if (header) applyStaticStyleClasses(header, [{ property: "box-shadow", className: "sl-generated-style-box-shadow-inset-0-4px-0-var-interactive-accent" }]);
         }
     }
 
     private flashElement(el: HTMLElement | null) {
         if (!el) return;
         const orig = el.style.transition || '';
-        el.setCssStyles({ transition: 'background-color 160ms ease' });
+        applyStaticStyleClasses(el, [{ property: "transition", className: "sl-generated-style-transition-background-color-160ms-ease" }]);
         const prevBg = el.style.background;
-        el.setCssStyles({ background: 'var(--sl-grid-flash)' });
-        window.setTimeout(() => { el.setCssStyles({ background: prevBg }); window.setTimeout(() => { el.setCssStyles({ transition: orig }); }, 200); }, 180);
+        applyStaticStyleClasses(el, [{ property: "background", className: "sl-generated-style-background-var-sl-grid-flash" }]);
+        window.setTimeout(() => { applyStaticStyleClasses(el, [], { background: prevBg }); window.setTimeout(() => { applyStaticStyleClasses(el, [], { transition: orig }); }, 200); }, 180);
     }
 
     private selectCell(el: HTMLElement) {
                 const prev = this.canvasEl?.querySelector('.plot-grid-cell.selected');
-                if (prev) { prev.classList.remove('selected'); (prev as HTMLElement).setCssStyles({ outline: '', boxShadow: '' }); }
+                if (prev) { prev.classList.remove('selected'); applyStaticStyleClasses((prev as HTMLElement), [], { outline: '', boxShadow: '' }); }
                 el.classList.add('selected');
                 const r = el.getAttribute('data-row');
                 const c = el.getAttribute('data-col');
@@ -2176,7 +2033,7 @@ export class PlotgridView extends ItemView {
                 // ensure visible
                 el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
                 // visual
-                el.setCssStyles({ boxShadow: 'inset 0 0 0 2px var(--interactive-accent)' });
+                applyStaticStyleClasses(el, [{ property: "box-shadow", className: "sl-generated-style-box-shadow-inset-0-0-0-2px-var-interactive-accen" }]);
                 this.applySelectionVisuals();
     }
 
@@ -2196,12 +2053,15 @@ export class PlotgridView extends ItemView {
     }
 
     private moveSelection(dx: number, dy: number) {
+        if (this.renderedRowIndices.length === 0 || this.data.columns.length === 0) return;
         if (this.selectedRow === null || this.selectedCol === null) {
-            if (this.data.rows.length > 0 && this.data.columns.length > 0) {
-                this.selectedRow = 0; this.selectedCol = 0;
-            } else return;
+            this.selectedRow = this.renderedRowIndices[0];
+            this.selectedCol = 0;
         }
-        const nr = Math.max(0, Math.min(this.data.rows.length - 1, this.selectedRow + dy));
+        let rowPosition = this.renderedRowIndices.indexOf(this.selectedRow);
+        if (rowPosition < 0) rowPosition = dy < 0 ? this.renderedRowIndices.length - 1 : 0;
+        const nextPosition = Math.max(0, Math.min(this.renderedRowIndices.length - 1, rowPosition + dy));
+        const nr = this.renderedRowIndices[nextPosition];
         const nc = Math.max(0, Math.min(this.data.columns.length - 1, this.selectedCol + dx));
         const el = this.getCellElement(nr, nc);
         if (el) this.selectCell(el);
@@ -2350,133 +2210,87 @@ export class PlotgridView extends ItemView {
             onOpen() {
                 const { contentEl } = this;
                 const titleEl = contentEl.createEl('h3', { text: 'Choose color' });
-                titleEl.setCssStyles({ margin: '4px 0 8px 0' });
+                applyStaticStyleClasses(titleEl, [{ property: "margin", className: "sl-generated-style-margin-4px-0-8px-0" }]);
                 const row = contentEl.createDiv();
                 this.inputEl = row.createEl('input') as HTMLInputElement;
                 this.inputEl.type = 'color';
                 // avoid assigning an empty string to a color input (invalid)
                 const defaultColor = (this.initVal && /^#?[0-9a-fA-F]{6}$/.test(this.initVal)) ? (this.initVal.startsWith('#') ? this.initVal : `#${this.initVal}`) : getComputedStyle(activeDocument.body).getPropertyValue('--background-primary').trim() || '#ffffff';
                 this.inputEl.value = defaultColor;
-                this.inputEl.setCssStyles({
-                    width: '48px',
-                    height: '32px',
-                    marginRight: '8px',
-                });
+                applyStaticStyleClasses(this.inputEl, [{ property: "width", className: "sl-generated-style-width-48px" }, { property: "height", className: "sl-generated-style-height-32px" }, { property: "margin-right", className: "sl-generated-style-margin-right-8px" }]);
 
                 this.hexEl = row.createEl('input') as HTMLInputElement;
                 this.hexEl.type = 'text';
                 this.hexEl.value = this.initVal && this.initVal !== '' ? (this.initVal.startsWith('#') ? this.initVal : `#${this.initVal}`) : '';
-                this.hexEl.setCssStyles({
-                    width: '120px',
-                    marginRight: '8px',
-                });
+                applyStaticStyleClasses(this.hexEl, [{ property: "width", className: "sl-generated-style-width-120px" }, { property: "margin-right", className: "sl-generated-style-margin-right-8px" }]);
 
                 const previewSwatch = row.createDiv('color-preview');
-                previewSwatch.setCssStyles({
-                    width: '36px',
-                    height: '36px',
-                    border: '1px solid var(--background-modifier-border)',
-                    background: this.inputEl.value,
-                    marginRight: '10px',
-                    borderRadius: '6px',
-                });
+                applyStaticStyleClasses(previewSwatch, [{ property: "width", className: "sl-generated-style-width-36px" }, { property: "height", className: "sl-generated-style-height-36px" }, { property: "border", className: "sl-generated-style-border-1px-solid-var-background-modifier-border" }, { property: "margin-right", className: "sl-generated-style-margin-right-10px" }, { property: "border-radius", className: "sl-generated-style-border-radius-6px" }], { background: this.inputEl.value });
 
                 // track the currently selected color separately from the color input value
                 let selectedColor: string | '' = (this.initVal && this.initVal !== '') ? (this.initVal.startsWith('#') ? this.initVal : `#${this.initVal}`) : '';
 
                 // preset palette swatches (resolved from theme)
                 const swatchRow = contentEl.createDiv('color-swatch-row');
-                swatchRow.setCssStyles({
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    gap: '6px',
-                    marginTop: '6px',
-                });
+                applyStaticStyleClasses(swatchRow, [{ property: "display", className: "sl-generated-style-display-flex" }, { property: "flex-wrap", className: "sl-generated-style-flex-wrap-wrap" }, { property: "gap", className: "sl-generated-style-gap-6px" }, { property: "margin-top", className: "sl-generated-style-margin-top-6px" }]);
                 for (const col of palette) {
                     const s = swatchRow.createDiv('palette-swatch');
-                    s.setCssStyles({
-                        width: '20px',
-                        height: '20px',
-                        borderRadius: '4px',
-                        border: '1px solid var(--background-modifier-border)',
-                        cursor: 'pointer',
-                    });
+                    applyStaticStyleClasses(s, [{ property: "width", className: "sl-generated-style-width-20px" }, { property: "height", className: "sl-generated-style-height-20px" }, { property: "border-radius", className: "sl-generated-style-border-radius-4px" }, { property: "border", className: "sl-generated-style-border-1px-solid-var-background-modifier-border" }, { property: "cursor", className: "sl-generated-style-cursor-pointer" }]);
                     s.title = col || 'No color';
-                    s.setCssStyles({ background: col || 'transparent' });
-                    if (!col) { s.setCssStyles({ backgroundImage: `linear-gradient(45deg,${checkerLight} 25%, ${checkerDark} 25%, ${checkerDark} 50%, ${checkerLight} 50%, ${checkerLight} 75%, ${checkerDark} 75%, ${checkerDark} 100%)` }); s.setCssStyles({ backgroundSize: '8px 8px' }); }
+                    applyStaticStyleClasses(s, [], { background: col || 'transparent' });
+                    if (!col) { applyStaticStyleClasses(s, [], { backgroundImage: `linear-gradient(45deg,${checkerLight} 25%, ${checkerDark} 25%, ${checkerDark} 50%, ${checkerLight} 50%, ${checkerLight} 75%, ${checkerDark} 75%, ${checkerDark} 100%)` }); applyStaticStyleClasses(s, [{ property: "background-size", className: "sl-generated-style-background-size-8px-8px" }]); }
                     s.addEventListener('click', () => {
                         if (col) {
                             selectedColor = col;
                             // update inputs where valid
                             try { this.inputEl!.value = col; } catch (e) { /* input may not exist */ }
                             if (this.hexEl) this.hexEl.value = col;
-                            previewSwatch.setCssStyles({ background: col });
+                            applyStaticStyleClasses(previewSwatch, [], { background: col });
                             if (this.onPreview) this.onPreview(col);
                         } else {
                             // select explicit "no color"
                             selectedColor = '';
                             // do not try to write an empty value to the color input (invalid)
                             if (this.hexEl) this.hexEl.value = '';
-                            previewSwatch.setCssStyles({ background: 'transparent' });
+                            applyStaticStyleClasses(previewSwatch, [{ property: "background", className: "sl-generated-style-background-transparent" }]);
                             if (this.onPreview) this.onPreview('');
                         }
                     });
                 }
 
                 // tighten modal layout and reduce top spacing; also set modal container size
-                contentEl.setCssStyles({
-                    maxWidth: '90vw',
-                    padding: '8px 12px',
-                    marginTop: '0',
-                });
+                applyStaticStyleClasses(contentEl, [{ property: "max-width", className: "sl-generated-style-max-width-90vw" }, { property: "padding", className: "sl-generated-style-padding-8px-12px" }, { property: "margin-top", className: "sl-generated-style-margin-top-0" }]);
                 const modalEl = (this as unknown as Record<string, unknown>).modalEl as HTMLElement;
                 if (modalEl) {
-                    modalEl.setCssStyles({
-                        width: '300px',
-                        maxWidth: '90vw',
-                    });
+                    applyStaticStyleClasses(modalEl, [{ property: "width", className: "sl-generated-style-width-300px" }, { property: "max-width", className: "sl-generated-style-max-width-90vw" }]);
                     // center and move the modal slightly higher; nudge left to better center in the app
-                    modalEl.setCssStyles({
-                        left: '50%',
-                        top: '4%',
-                        transform: 'translate(-52%, -6%)',
-                        right: 'auto',
-                        boxSizing: 'border-box',
-                        margin: '0',
-                    });
+                    applyStaticStyleClasses(modalEl, [{ property: "left", className: "sl-generated-style-left-50" }, { property: "top", className: "sl-generated-style-top-4" }, { property: "transform", className: "sl-generated-style-transform-translate-52-6" }, { property: "right", className: "sl-generated-style-right-auto" }, { property: "box-sizing", className: "sl-generated-style-box-sizing-border-box" }, { property: "margin", className: "sl-generated-style-margin-0" }]);
                 }
 
                 this.inputEl.addEventListener('input', () => {
                     const val = this.inputEl!.value;
                     selectedColor = val;
                     if (this.hexEl) this.hexEl.value = val;
-                    previewSwatch.setCssStyles({ background: val });
+                    applyStaticStyleClasses(previewSwatch, [], { background: val });
                     if (this.onPreview) this.onPreview(val);
                 });
                 this.hexEl.addEventListener('input', () => {
                     const v = this.hexEl!.value;
                     if (v === '') {
                         selectedColor = '';
-                        previewSwatch.setCssStyles({ background: 'transparent' });
+                        applyStaticStyleClasses(previewSwatch, [{ property: "background", className: "sl-generated-style-background-transparent" }]);
                         if (this.onPreview) this.onPreview('');
                     } else if (/^#?[0-9a-fA-F]{6}$/.test(v)) {
                         const norm = v.startsWith('#') ? v : `#${v}`;
                         selectedColor = norm;
                         try { this.inputEl!.value = norm; } catch (e) { /* input may not exist */ }
-                        previewSwatch.setCssStyles({ background: norm });
+                        applyStaticStyleClasses(previewSwatch, [], { background: norm });
                         if (this.onPreview) this.onPreview(norm);
                     }
                 });
 
                 const btns = contentEl.createDiv();
-                btns.setCssStyles({
-                    marginTop: '8px',
-                    display: 'flex',
-                    width: '100%',
-                    justifyContent: 'flex-end',
-                    gap: '12px',
-                    paddingRight: '6px',
-                });
+                applyStaticStyleClasses(btns, [{ property: "margin-top", className: "sl-generated-style-margin-top-8px" }, { property: "display", className: "sl-generated-style-display-flex" }, { property: "width", className: "sl-generated-style-width-100" }, { property: "justify-content", className: "sl-generated-style-justify-content-flex-end" }, { property: "gap", className: "sl-generated-style-gap-12px" }, { property: "padding-right", className: "sl-generated-style-padding-right-6px" }]);
 
                 const ok = btns.createEl('button', { text: 'OK' });
                 ok.addEventListener('click', () => { this.onChoose(selectedColor === '' ? '' : selectedColor); this.close(); });
@@ -2486,7 +2300,7 @@ export class PlotgridView extends ItemView {
                 // Make the modal draggable by its header
                 const headerEl = contentEl.querySelector('h3');
                 if (modalEl && headerEl) {
-                    headerEl.setCssStyles({ cursor: 'move' });
+                    applyStaticStyleClasses(headerEl, [{ property: "cursor", className: "sl-generated-style-cursor-move" }]);
                     let dragging = false;
                     let startX = 0, startY = 0, origLeft = 0, origTop = 0;
                     const onDown = (ev: MouseEvent) => {
@@ -2495,12 +2309,7 @@ export class PlotgridView extends ItemView {
                         const rect = modalEl.getBoundingClientRect();
                         startX = ev.clientX; startY = ev.clientY;
                         origLeft = rect.left; origTop = rect.top;
-                        modalEl.setCssStyles({
-                            position: 'fixed',
-                            left: origLeft + 'px',
-                            top: origTop + 'px',
-                            transform: '',
-                        });
+                        applyStaticStyleClasses(modalEl, [{ property: "position", className: "sl-generated-style-position-fixed" }], { left: origLeft + 'px', top: origTop + 'px', transform: '' });
                         activeDocument.addEventListener('mousemove', onMove);
                         activeDocument.addEventListener('mouseup', onUp);
                     };
@@ -2508,10 +2317,7 @@ export class PlotgridView extends ItemView {
                         if (!dragging) return;
                         const dx = ev.clientX - startX;
                         const dy = ev.clientY - startY;
-                        modalEl.setCssStyles({
-                            left: (origLeft + dx) + 'px',
-                            top: (origTop + dy) + 'px',
-                        });
+                        applyStaticStyleClasses(modalEl, [], { left: (origLeft + dx) + 'px', top: (origTop + dy) + 'px' });
                     };
                     const onUp = () => {
                         dragging = false;
@@ -2539,12 +2345,12 @@ export class PlotgridView extends ItemView {
                         const rect = modalEl.getBoundingClientRect();
                         const y = ev.clientY - rect.top;
                         if (y >= 0 && y <= 56 && !target.closest('input') && !target.closest('button') && !target.closest('.color-swatch-row')) {
-                            modalEl.setCssStyles({ cursor: 'move' });
+                            applyStaticStyleClasses(modalEl, [{ property: "cursor", className: "sl-generated-style-cursor-move" }]);
                         } else {
-                            modalEl.setCssStyles({ cursor: '' });
+                            applyStaticStyleClasses(modalEl, [], { cursor: '' });
                         }
                     });
-                    modalEl.addEventListener('mouseleave', () => { modalEl.setCssStyles({ cursor: '' }); });
+                    modalEl.addEventListener('mouseleave', () => { applyStaticStyleClasses(modalEl, [], { cursor: '' }); });
                 }
             }
         }
@@ -2647,13 +2453,13 @@ export class PlotgridView extends ItemView {
             const el = s.el;
             const prev = el.style.background;
             this.chooseColor(s.cell.bgColor || this.defaultBgColor(), (c) => {
-                if (c === null) { el.setCssStyles({ background: prev }); return; }
+                if (c === null) { applyStaticStyleClasses(el, [], { background: prev }); return; }
                 const cur = this.data.cells[cellKey];
                 if (cur) cur.bgColor = c || '';
                 this.scheduleSave(); this.renderGrid();
                 const freshEl = this.getCellElement(selRow, selCol);
                 if (freshEl) this.flashElement(freshEl);
-            }, (preview) => { if (preview === null) el.setCssStyles({ background: prev }); else el.setCssStyles({ background: preview }); });
+            }, (preview) => { if (preview === null) applyStaticStyleClasses(el, [], { background: prev }); else applyStaticStyleClasses(el, [], { background: preview }); });
         } else if (selRow !== null) {
             // preview for whole row + header
             const els: HTMLElement[] = [];
@@ -2663,8 +2469,8 @@ export class PlotgridView extends ItemView {
             const prevHeaderBg = header ? header.style.background : null;
             this.chooseColor(this.data.rows[selRow].bgColor || this.defaultBgColor(), (c) => {
                 if (c === null) {
-                    els.forEach((e,i) => e.setCssStyles({ background: prevs[i] }));
-                    if (header && prevHeaderBg !== null) header.setCssStyles({ background: prevHeaderBg });
+                    els.forEach((e,i) => applyStaticStyleClasses(e, [], { background: prevs[i] }));
+                    if (header && prevHeaderBg !== null) applyStaticStyleClasses(header, [], { background: prevHeaderBg });
                     return;
                 }
                 // set row meta
@@ -2678,7 +2484,7 @@ export class PlotgridView extends ItemView {
                 this.scheduleSave();
                 this.renderGrid();
                 for (let ci = 0; ci < this.data.columns.length; ci++) this.flashElement(this.getCellElement(selRow, ci));
-            }, (preview) => { if (preview === null) { els.forEach((e,i) => e.setCssStyles({ background: prevs[i] })); if (header && prevHeaderBg !== null) header.setCssStyles({ background: prevHeaderBg }); } else { els.forEach(e => e.setCssStyles({ background: preview })); if (header) header.setCssStyles({ background: preview }); } });
+            }, (preview) => { if (preview === null) { els.forEach((e,i) => applyStaticStyleClasses(e, [], { background: prevs[i] })); if (header && prevHeaderBg !== null) applyStaticStyleClasses(header, [], { background: prevHeaderBg }); } else { els.forEach(e => applyStaticStyleClasses(e, [], { background: preview })); if (header) applyStaticStyleClasses(header, [], { background: preview }); } });
         } else if (selCol !== null) {
             // preview for whole column + header
             const els: HTMLElement[] = [];
@@ -2688,8 +2494,8 @@ export class PlotgridView extends ItemView {
             const prevHeaderBg = header ? header.style.background : null;
             this.chooseColor(this.data.columns[selCol].bgColor || this.defaultBgColor(), (c) => {
                 if (c === null) {
-                    els.forEach((e,i) => e.setCssStyles({ background: prevs[i] }));
-                    if (header && prevHeaderBg !== null) header.setCssStyles({ background: prevHeaderBg });
+                    els.forEach((e,i) => applyStaticStyleClasses(e, [], { background: prevs[i] }));
+                    if (header && prevHeaderBg !== null) applyStaticStyleClasses(header, [], { background: prevHeaderBg });
                     return;
                 }
                 // set column meta
@@ -2703,7 +2509,7 @@ export class PlotgridView extends ItemView {
                 this.scheduleSave();
                 this.renderGrid();
                 for (let ri = 0; ri < this.data.rows.length; ri++) this.flashElement(this.getCellElement(ri, selCol));
-            }, (preview) => { if (preview === null) { els.forEach((e,i) => e.setCssStyles({ background: prevs[i] })); if (header && prevHeaderBg !== null) header.setCssStyles({ background: prevHeaderBg }); } else { els.forEach(e => e.setCssStyles({ background: preview })); if (header) header.setCssStyles({ background: preview }); } });
+            }, (preview) => { if (preview === null) { els.forEach((e,i) => applyStaticStyleClasses(e, [], { background: prevs[i] })); if (header && prevHeaderBg !== null) applyStaticStyleClasses(header, [], { background: prevHeaderBg }); } else { els.forEach(e => applyStaticStyleClasses(e, [], { background: preview })); if (header) applyStaticStyleClasses(header, [], { background: preview }); } });
         } else { new Notice('Select a cell, row, or column first'); return; }
     }
 
@@ -2718,19 +2524,19 @@ export class PlotgridView extends ItemView {
             const el = s.el;
             const prev = el.style.color;
             this.chooseColor(s.cell.textColor || this.defaultTextColor(), (c) => {
-                if (c === null) { el.setCssStyles({ color: prev }); return; }
+                if (c === null) { applyStaticStyleClasses(el, [], { color: prev }); return; }
                 const cur = this.data.cells[cellKey];
                 if (cur) cur.textColor = c || '';
                 this.scheduleSave(); this.renderGrid();
                 const freshEl = this.getCellElement(selRow, selCol);
                 if (freshEl) this.flashElement(freshEl);
-            }, (preview) => { if (preview === null) el.setCssStyles({ color: prev }); else el.setCssStyles({ color: preview }); });
+            }, (preview) => { if (preview === null) applyStaticStyleClasses(el, [], { color: prev }); else applyStaticStyleClasses(el, [], { color: preview }); });
         } else if (selRow !== null) {
             const header = this.canvasEl?.querySelectorAll('.plot-grid-row-header')[selRow] as HTMLElement | undefined;
             const prevHeaderColor = header ? header.style.color : null;
             this.chooseColor(this.data.rows[selRow].textColor || this.defaultTextColor(), (c) => {
                 if (c === null) {
-                    if (header && prevHeaderColor !== null) header.setCssStyles({ color: prevHeaderColor });
+                    if (header && prevHeaderColor !== null) applyStaticStyleClasses(header, [], { color: prevHeaderColor });
                     return;
                 }
                 this.data.rows[selRow].textColor = c || '';
@@ -2739,9 +2545,9 @@ export class PlotgridView extends ItemView {
                 if (header) this.flashElement(header);
             }, (preview) => {
                 if (preview === null) {
-                    if (header && prevHeaderColor !== null) header.setCssStyles({ color: prevHeaderColor });
+                    if (header && prevHeaderColor !== null) applyStaticStyleClasses(header, [], { color: prevHeaderColor });
                 } else {
-                    if (header) header.setCssStyles({ color: preview });
+                    if (header) applyStaticStyleClasses(header, [], { color: preview });
                 }
             });
         } else if (selCol !== null) {
@@ -2749,7 +2555,7 @@ export class PlotgridView extends ItemView {
             const prevHeaderColor = header ? header.style.color : null;
             this.chooseColor(this.data.columns[selCol].textColor || this.defaultTextColor(), (c) => {
                 if (c === null) {
-                    if (header && prevHeaderColor !== null) header.setCssStyles({ color: prevHeaderColor });
+                    if (header && prevHeaderColor !== null) applyStaticStyleClasses(header, [], { color: prevHeaderColor });
                     return;
                 }
                 this.data.columns[selCol].textColor = c || '';
@@ -2758,9 +2564,9 @@ export class PlotgridView extends ItemView {
                 if (header) this.flashElement(header);
             }, (preview) => {
                 if (preview === null) {
-                    if (header && prevHeaderColor !== null) header.setCssStyles({ color: prevHeaderColor });
+                    if (header && prevHeaderColor !== null) applyStaticStyleClasses(header, [], { color: prevHeaderColor });
                 } else {
-                    if (header) header.setCssStyles({ color: preview });
+                    if (header) applyStaticStyleClasses(header, [], { color: preview });
                 }
             });
         } else { new Notice('Select a cell, row, or column first'); return; }
@@ -2794,8 +2600,8 @@ export class PlotgridView extends ItemView {
             if (charMgr) {
                 const match = charMgr.getAllCharacters().find(c => c.name.toLowerCase() === name);
                 if (match) {
-                    const file = this.app.vault.getAbstractFileByPath(match.filePath) as TFile | null;
-                    if (file) { this.app.workspace.getLeaf('tab').openFile(file, { state: { mode: 'source', source: false } }); return; }
+                    const file = this.app.vault.getAbstractFileByPath(match.filePath);
+                    if (file instanceof TFile) { this.app.workspace.getLeaf('tab').openFile(file, { state: { mode: 'source', source: false } }); return; }
                 }
             }
         }
@@ -2806,8 +2612,8 @@ export class PlotgridView extends ItemView {
                 const allLocs = [...locMgr.getAllWorlds(), ...locMgr.getAllLocations()];
                 const match = allLocs.find(l => l.name.toLowerCase() === name);
                 if (match) {
-                    const file = this.app.vault.getAbstractFileByPath(match.filePath) as TFile | null;
-                    if (file) { this.app.workspace.getLeaf('tab').openFile(file, { state: { mode: 'source', source: false } }); return; }
+                    const file = this.app.vault.getAbstractFileByPath(match.filePath);
+                    if (file instanceof TFile) { this.app.workspace.getLeaf('tab').openFile(file, { state: { mode: 'source', source: false } }); return; }
                 }
             }
         }
@@ -2819,8 +2625,8 @@ export class PlotgridView extends ItemView {
             if (codexMgr) {
                 const entry = codexMgr.findByName(catId, col.sourceId || '');
                 if (entry) {
-                    const file = this.app.vault.getAbstractFileByPath(entry.filePath) as TFile | null;
-                    if (file) { this.app.workspace.getLeaf('tab').openFile(file, { state: { mode: 'source', source: false } }); return; }
+                    const file = this.app.vault.getAbstractFileByPath(entry.filePath);
+                    if (file instanceof TFile) { this.app.workspace.getLeaf('tab').openFile(file, { state: { mode: 'source', source: false } }); return; }
                 }
             }
         }
@@ -2845,7 +2651,7 @@ export class PlotgridView extends ItemView {
             this.app,
             this.plugin,
             scMgr,
-            async (sceneData, openAfter) => {
+             (sceneData, openAfter) => runAsyncCallback(async () => {
                 const file = await scMgr.createScene(sceneData);
                 const c = this.data.cells[cellKey];
                 if (c) c.linkedSceneId = file.path;
@@ -2854,7 +2660,7 @@ export class PlotgridView extends ItemView {
                 if (openAfter) {
                     await this.app.workspace.getLeaf('tab').openFile(file, { state: { mode: 'source', source: false } });
                 }
-            }
+            })
         );
         modal.open();
     }
@@ -2873,18 +2679,7 @@ export class PlotgridView extends ItemView {
         cellEl.empty();
         const ta = cellEl.createEl('textarea');
         ta.value = currentCell.content || '';
-        ta.setCssStyles({
-            width: '100%',
-            height: '100%',
-            border: 'none',
-            padding: '6px 8px',
-            boxSizing: 'border-box',
-            resize: 'none',
-            background: 'transparent',
-            color: 'inherit',
-            font: 'inherit',
-            outline: 'none',
-        });
+        applyStaticStyleClasses(ta, [{ property: "width", className: "sl-generated-style-width-100" }, { property: "height", className: "sl-generated-style-height-100" }, { property: "border", className: "sl-generated-style-border-none" }, { property: "padding", className: "sl-generated-style-padding-6px-8px" }, { property: "box-sizing", className: "sl-generated-style-box-sizing-border-box" }, { property: "resize", className: "sl-generated-style-resize-none" }, { property: "background", className: "sl-generated-style-background-transparent" }, { property: "color", className: "sl-generated-style-color-inherit" }, { property: "font", className: "sl-generated-style-font-inherit" }, { property: "outline", className: "sl-generated-style-outline-none" }]);
         // Prevent clicks inside textarea from propagating to cell/wrapper
         ta.addEventListener('mousedown', (e) => e.stopPropagation());
         ta.addEventListener('click', (e) => e.stopPropagation());
@@ -3069,13 +2864,10 @@ export class PlotgridView extends ItemView {
                 contentEl.createEl('h3', { text: 'Link scene card' });
                 this.inputEl = contentEl.createEl('input');
                 this.inputEl.placeholder = 'Search files...';
-                this.inputEl.setCssStyles({ width: '100%' });
+                applyStaticStyleClasses(this.inputEl, [{ property: "width", className: "sl-generated-style-width-100" }]);
                 this.inputEl.addEventListener('input', () => this.renderList());
                 this.listEl = contentEl.createDiv('scene-link-list');
-                this.listEl.setCssStyles({
-                    maxHeight: '300px',
-                    overflow: 'auto',
-                });
+                applyStaticStyleClasses(this.listEl, [{ property: "max-height", className: "sl-generated-style-max-height-300px" }, { property: "overflow", className: "sl-generated-style-overflow-auto" }]);
                 this.renderList();
             }
             renderList() {
@@ -3085,10 +2877,7 @@ export class PlotgridView extends ItemView {
                 const files = getVaultMarkdownFiles(this.app).filter((f: TFile) => f.path.toLowerCase().includes(q) || f.basename.toLowerCase().includes(q));
                 for (const f of files) {
                     const row = this.listEl.createDiv('scene-link-row');
-                    row.setCssStyles({
-                        padding: '6px 8px',
-                        cursor: 'pointer',
-                    });
+                    applyStaticStyleClasses(row, [{ property: "padding", className: "sl-generated-style-padding-6px-8px" }, { property: "cursor", className: "sl-generated-style-cursor-pointer" }]);
                     row.setText(f.path);
                     row.addEventListener('click', () => {
                         this.onChoose(f.path);
@@ -3128,18 +2917,10 @@ export class PlotgridView extends ItemView {
 
                 // Column source selector
                 const colSourceLabel = contentEl.createEl('label', { text: 'Columns from:' });
-                colSourceLabel.setCssStyles({
-                    display: 'block',
-                    marginTop: '12px',
-                    marginBottom: '4px',
-                    fontWeight: '600',
-                });
+                applyStaticStyleClasses(colSourceLabel, [{ property: "display", className: "sl-generated-style-display-block" }, { property: "margin-top", className: "sl-generated-style-margin-top-12px" }, { property: "margin-bottom", className: "sl-generated-style-margin-bottom-4px" }, { property: "font-weight", className: "sl-generated-style-font-weight-600" }]);
 
                 const colSourceSelect = contentEl.createEl('select');
-                colSourceSelect.setCssStyles({
-                    width: '100%',
-                    marginBottom: '12px',
-                });
+                applyStaticStyleClasses(colSourceSelect, [{ property: "width", className: "sl-generated-style-width-100" }, { property: "margin-bottom", className: "sl-generated-style-margin-bottom-12px" }]);
                 colSourceSelect.createEl('option', { text: 'Characters', value: 'characters' });
                 colSourceSelect.createEl('option', { text: 'Plotlines (tags)', value: 'tags' });
                 colSourceSelect.createEl('option', { text: 'Locations', value: 'locations' });
@@ -3160,21 +2941,14 @@ export class PlotgridView extends ItemView {
                     text: 'Rows will be ordered by act — chapter — sequence.',
                     cls: 'setting-item-description',
                 });
-                sortInfo.setCssStyles({ marginBottom: '12px' });
+                applyStaticStyleClasses(sortInfo, [{ property: "margin-bottom", className: "sl-generated-style-margin-bottom-12px" }]);
 
                 // How to handle existing data
                 const modeLabel = contentEl.createEl('label', { text: 'Merge mode:' });
-                modeLabel.setCssStyles({
-                    display: 'block',
-                    marginBottom: '4px',
-                    fontWeight: '600',
-                });
+                applyStaticStyleClasses(modeLabel, [{ property: "display", className: "sl-generated-style-display-block" }, { property: "margin-bottom", className: "sl-generated-style-margin-bottom-4px" }, { property: "font-weight", className: "sl-generated-style-font-weight-600" }]);
 
                 const modeSelect = contentEl.createEl('select');
-                modeSelect.setCssStyles({
-                    width: '100%',
-                    marginBottom: '16px',
-                });
+                applyStaticStyleClasses(modeSelect, [{ property: "width", className: "sl-generated-style-width-100" }, { property: "margin-bottom", className: "sl-generated-style-margin-bottom-16px" }]);
                 modeSelect.createEl('option', { text: 'Merge — keep manual rows/columns, add missing', value: 'merge' });
                 modeSelect.createEl('option', { text: 'Replace — rebuild from scenes (manual data cleared)', value: 'replace' });
 
@@ -3192,24 +2966,20 @@ export class PlotgridView extends ItemView {
                         }));
 
                 const btns = contentEl.createDiv();
-                btns.setCssStyles({
-                    display: 'flex',
-                    justifyContent: 'flex-end',
-                    gap: '8px',
-                });
+                applyStaticStyleClasses(btns, [{ property: "display", className: "sl-generated-style-display-flex" }, { property: "justify-content", className: "sl-generated-style-justify-content-flex-end" }, { property: "gap", className: "sl-generated-style-gap-8px" }]);
 
                 const cancelBtn = btns.createEl('button', { text: 'Cancel' });
                 cancelBtn.addEventListener('click', () => this.close());
 
                 const syncBtn = btns.createEl('button', { text: 'Sync', cls: 'mod-cta' });
-                syncBtn.addEventListener('click', async () => {
+                syncBtn.addEventListener('click',  () => runAsyncCallback(async () => {
                     const colSource = colSourceSelect.value;
                     const mode = modeSelect.value as 'merge' | 'replace';
                     activePlugin.settings.plotgridShowLinkedSceneCards = showLinkedSceneCards;
                     await activePlugin.saveSettings();
                     view.performSync(colSource, mode);
                     this.close();
-                });
+                }));
             }
         }
 
@@ -3509,7 +3279,7 @@ export class PlotgridView extends ItemView {
         e.preventDefault();
         const startX = e.clientX;
         const origWidth = this.data.columns[colIndex].width;
-        activeDocument.body.setCssStyles({ cursor: 'col-resize' });
+        applyStaticStyleClasses(activeDocument.body, [{ property: "cursor", className: "sl-generated-style-cursor-col-resize" }]);
 
         const onMove = (ev: MouseEvent) => {
             const delta = ev.clientX - startX;
@@ -3518,16 +3288,16 @@ export class PlotgridView extends ItemView {
             // update grid template for live feedback
             if (this.canvasEl) {
                 const colTemplate = [this.getLabelColumnWidth() + 'px', ...this.data.columns.map((c) => c.width + 'px')].join(' ');
-                this.canvasEl.setCssStyles({ gridTemplateColumns: colTemplate });
+                applyStaticStyleClasses(this.canvasEl, [], { gridTemplateColumns: colTemplate });
                 const totalWidth = this.computeTotalWidth();
-                this.canvasEl.setCssStyles({ width: totalWidth / this.data.zoom + 'px' });
+                applyStaticStyleClasses(this.canvasEl, [], { width: totalWidth / this.data.zoom + 'px' });
             }
         };
 
         const onUp = () => {
             activeDocument.removeEventListener('mousemove', onMove);
             activeDocument.removeEventListener('mouseup', onUp);
-            activeDocument.body.setCssStyles({ cursor: '' });
+            applyStaticStyleClasses(activeDocument.body, [], { cursor: '' });
             this.scheduleSave();
             this.renderGrid();
         };
@@ -3540,7 +3310,7 @@ export class PlotgridView extends ItemView {
         e.preventDefault();
         const startX = e.clientX;
         const origWidth = this.getLabelColumnWidth();
-        activeDocument.body.setCssStyles({ cursor: 'col-resize' });
+        applyStaticStyleClasses(activeDocument.body, [{ property: "cursor", className: "sl-generated-style-cursor-col-resize" }]);
 
         const onMove = (ev: MouseEvent) => {
             const delta = ev.clientX - startX;
@@ -3548,15 +3318,15 @@ export class PlotgridView extends ItemView {
             this.data.labelColumnWidth = newWidth;
             if (this.canvasEl) {
                 const colTemplate = [newWidth + 'px', ...this.data.columns.map((c) => c.width + 'px')].join(' ');
-                this.canvasEl.setCssStyles({ gridTemplateColumns: colTemplate });
-                this.canvasEl.setCssStyles({ width: this.computeTotalWidth() / this.data.zoom + 'px' });
+                applyStaticStyleClasses(this.canvasEl, [], { gridTemplateColumns: colTemplate });
+                applyStaticStyleClasses(this.canvasEl, [], { width: this.computeTotalWidth() / this.data.zoom + 'px' });
             }
         };
 
         const onUp = () => {
             activeDocument.removeEventListener('mousemove', onMove);
             activeDocument.removeEventListener('mouseup', onUp);
-            activeDocument.body.setCssStyles({ cursor: '' });
+            applyStaticStyleClasses(activeDocument.body, [], { cursor: '' });
             this.scheduleSave();
             this.renderGrid();
         };
@@ -3569,7 +3339,7 @@ export class PlotgridView extends ItemView {
         e.preventDefault();
         const startY = e.clientY;
         const origH = this.data.rows[rowIndex].height;
-        activeDocument.body.setCssStyles({ cursor: 'row-resize' });
+        applyStaticStyleClasses(activeDocument.body, [{ property: "cursor", className: "sl-generated-style-cursor-row-resize" }]);
 
         const onMove = (ev: MouseEvent) => {
             const delta = (ev.clientY - startY) / this.data.zoom;
@@ -3580,7 +3350,7 @@ export class PlotgridView extends ItemView {
                 if (trackIndex !== undefined) {
                     const tracks = getComputedStyle(this.canvasEl).gridTemplateRows.split(/\s+/);
                     tracks[trackIndex] = newH + 'px';
-                    this.canvasEl.setCssStyles({ gridTemplateRows: tracks.join(' ') });
+                    applyStaticStyleClasses(this.canvasEl, [], { gridTemplateRows: tracks.join(' ') });
                 }
             }
         };
@@ -3588,7 +3358,7 @@ export class PlotgridView extends ItemView {
         const onUp = () => {
             activeDocument.removeEventListener('mousemove', onMove);
             activeDocument.removeEventListener('mouseup', onUp);
-            activeDocument.body.setCssStyles({ cursor: '' });
+            applyStaticStyleClasses(activeDocument.body, [], { cursor: '' });
             this.scheduleSave();
             this.renderGrid();
         };
@@ -3610,7 +3380,7 @@ export class PlotgridView extends ItemView {
 
         const el = this.inspectorEl;
         el.empty();
-        el.setCssStyles({ display: 'block' });
+        applyStaticStyleClasses(el, [{ property: "display", className: "sl-generated-style-display-block" }]);
         el.addClass('story-line-inspector');
 
         const row = this.data.rows[rowIndex];
@@ -3646,19 +3416,19 @@ export class PlotgridView extends ItemView {
 
             cellBody = el.createDiv('sl-cell-tab-body');
             sceneBody = el.createDiv('sl-cell-tab-body');
-            sceneBody.setCssStyles({ display: 'none' });
+            applyStaticStyleClasses(sceneBody, [{ property: "display", className: "sl-generated-style-display-none" }]);
 
             const switchTab = (active: 'cell' | 'scene') => {
                 if (active === 'cell') {
                     cellTab.addClass('sl-cell-tab-active');
                     sceneTab.removeClass('sl-cell-tab-active');
-                    cellBody.setCssStyles({ display: '' });
-                    sceneBody!.setCssStyles({ display: 'none' });
+                    applyStaticStyleClasses(cellBody, [], { display: '' });
+                    applyStaticStyleClasses(sceneBody!, [{ property: "display", className: "sl-generated-style-display-none" }]);
                 } else {
                     cellTab.removeClass('sl-cell-tab-active');
                     sceneTab.addClass('sl-cell-tab-active');
-                    cellBody.setCssStyles({ display: 'none' });
-                    sceneBody!.setCssStyles({ display: '' });
+                    applyStaticStyleClasses(cellBody, [{ property: "display", className: "sl-generated-style-display-none" }]);
+                    applyStaticStyleClasses(sceneBody!, [], { display: '' });
                     // Lazy-render scene inspector on first switch
                     if (!cellInspectorInstance && scMgr && this.plugin) {
                         cellInspectorInstance = new InspectorComponent(
@@ -3666,13 +3436,13 @@ export class PlotgridView extends ItemView {
                             this.plugin,
                             scMgr,
                             {
-                                onEdit: (scene) => this.openScene(scene),
-                                onDelete: (scene) => this.deleteScene(scene),
+                                onEdit: (scene) => runAsyncCallback(() => this.openScene(scene)),
+                                onDelete: (scene) => runAsyncCallback(() => this.deleteScene(scene)),
                                 onRefresh: () => this.renderGrid(),
-                                onStatusChange: async (scene, status) => {
+                                onStatusChange:  (scene, status) => runAsyncCallback(async () => {
                                     await scMgr.updateScene(scene.filePath, { status });
                                     this.renderGrid();
-                                },
+                                }),
                             }
                         );
                         cellInspectorInstance.show(linkedScene);
@@ -3702,18 +3472,7 @@ export class PlotgridView extends ItemView {
         const textArea = textSection.createEl('textarea', { cls: 'inspector-cell-textarea' });
         textArea.value = currentCell.content || '';
         textArea.rows = 8;
-        textArea.setCssStyles({
-            width: '100%',
-            resize: 'vertical',
-            marginTop: '4px',
-            padding: '6px 8px',
-            border: '1px solid var(--background-modifier-border)',
-            borderRadius: '4px',
-            background: 'var(--background-primary)',
-            color: 'var(--text-normal)',
-            font: 'inherit',
-            fontSize: '13px',
-        });
+        applyStaticStyleClasses(textArea, [{ property: "width", className: "sl-generated-style-width-100" }, { property: "resize", className: "sl-generated-style-resize-vertical" }, { property: "margin-top", className: "sl-generated-style-margin-top-4px" }, { property: "padding", className: "sl-generated-style-padding-6px-8px" }, { property: "border", className: "sl-generated-style-border-1px-solid-var-background-modifier-border" }, { property: "border-radius", className: "sl-generated-style-border-radius-4px" }, { property: "background", className: "sl-generated-style-background-var-background-primary" }, { property: "color", className: "sl-generated-style-color-var-text-normal" }, { property: "font", className: "sl-generated-style-font-inherit" }, { property: "font-size", className: "sl-generated-style-font-size-13px" }]);
 
         // ── Scan results container ──
         const scanContainer = cellBody.createDiv('inspector-scan-results');
@@ -3763,20 +3522,15 @@ export class PlotgridView extends ItemView {
         // ── Linked scene summary (shown on Cell tab as a small info block) ──
         if (linkedScene) {
             const linkSection = cellBody.createDiv('inspector-section');
-            linkSection.createSpan({ cls: 'inspector-label', text: 'Linked Scene:' });
+            linkSection.createSpan({ cls: 'inspector-label', text: 'Linked scene:' });
             const sceneLink = linkSection.createEl('a', {
                 cls: 'inspector-scene-link',
                 text: linkedScene.title || linkedScene.filePath.split('/').pop()?.replace('.md', '') || 'Untitled',
             });
-            sceneLink.setCssStyles({
-                display: 'block',
-                marginTop: '4px',
-                cursor: 'pointer',
-                color: 'var(--text-accent)',
-            });
+            applyStaticStyleClasses(sceneLink, [{ property: "display", className: "sl-generated-style-display-block" }, { property: "margin-top", className: "sl-generated-style-margin-top-4px" }, { property: "cursor", className: "sl-generated-style-cursor-pointer" }, { property: "color", className: "sl-generated-style-color-var-text-accent" }]);
             sceneLink.addEventListener('click', () => {
-                const f = this.app.vault.getAbstractFileByPath(linkedScene.filePath) as TFile | null;
-                if (f) this.app.workspace.getLeaf('tab').openFile(f, { state: { mode: 'source', source: false } });
+                const f = this.app.vault.getAbstractFileByPath(linkedScene.filePath);
+                if (f instanceof TFile) this.app.workspace.getLeaf('tab').openFile(f, { state: { mode: 'source', source: false } });
             });
         }
     }
@@ -3801,12 +3555,7 @@ export class PlotgridView extends ItemView {
             const section = container.createDiv('inspector-section');
             section.createSpan({ cls: 'inspector-label', text: 'Characters:' });
             const chipList = section.createDiv('inspector-chip-list');
-            chipList.setCssStyles({
-                display: 'flex',
-                flexWrap: 'wrap',
-                gap: '4px',
-                marginTop: '4px',
-            });
+            applyStaticStyleClasses(chipList, [{ property: "display", className: "sl-generated-style-display-flex" }, { property: "flex-wrap", className: "sl-generated-style-flex-wrap-wrap" }, { property: "gap", className: "sl-generated-style-gap-4px" }, { property: "margin-top", className: "sl-generated-style-margin-top-4px" }]);
             // Deduplicate via alias map
             const aliasMap = (this.plugin?.characterManager as CharacterManager | undefined)
                 ?.buildAliasMap(this.plugin?.settings.characterAliases) ?? new Map<string, string>();
@@ -3817,21 +3566,14 @@ export class PlotgridView extends ItemView {
                 if (seen.has(key)) continue;
                 seen.add(key);
                 const chip = chipList.createSpan({ cls: 'inspector-chip', text: canonical });
-                chip.setCssStyles({
-                    padding: '2px 10px',
-                    borderRadius: '10px',
-                    fontSize: '12px',
-                    background: 'var(--background-modifier-border)',
-                    cursor: 'pointer',
-                    color: 'var(--text-normal)',
-                });
+                applyStaticStyleClasses(chip, [{ property: "padding", className: "sl-generated-style-padding-2px-10px" }, { property: "border-radius", className: "sl-generated-style-border-radius-10px" }, { property: "font-size", className: "sl-generated-style-font-size-12px" }, { property: "background", className: "sl-generated-style-background-var-background-modifier-border" }, { property: "cursor", className: "sl-generated-style-cursor-pointer" }, { property: "color", className: "sl-generated-style-color-var-text-normal" }]);
                 chip.addEventListener('click', () => {
                     // Try to open the character file
                     const charMgr = this.plugin?.characterManager as CharacterManager | undefined;
                     const char = charMgr?.getAllCharacters().find(c => c.name.toLowerCase() === key);
                     if (char) {
-                        const f = this.app.vault.getAbstractFileByPath(char.filePath) as TFile | null;
-                        if (f) this.app.workspace.getLeaf('tab').openFile(f, { state: { mode: 'source', source: false } });
+                        const f = this.app.vault.getAbstractFileByPath(char.filePath);
+                        if (f instanceof TFile) this.app.workspace.getLeaf('tab').openFile(f, { state: { mode: 'source', source: false } });
                     }
                 });
             }
@@ -3842,12 +3584,7 @@ export class PlotgridView extends ItemView {
             const section = container.createDiv('inspector-section');
             section.createSpan({ cls: 'inspector-label', text: 'Locations:' });
             const chipList = section.createDiv('inspector-chip-list');
-            chipList.setCssStyles({
-                display: 'flex',
-                flexWrap: 'wrap',
-                gap: '4px',
-                marginTop: '4px',
-            });
+            applyStaticStyleClasses(chipList, [{ property: "display", className: "sl-generated-style-display-flex" }, { property: "flex-wrap", className: "sl-generated-style-flex-wrap-wrap" }, { property: "gap", className: "sl-generated-style-gap-4px" }, { property: "margin-top", className: "sl-generated-style-margin-top-4px" }]);
             // Deduplicate locations
             const seen = new Set<string>();
             for (const name of result.locations) {
@@ -3855,13 +3592,7 @@ export class PlotgridView extends ItemView {
                 if (seen.has(key)) continue;
                 seen.add(key);
                 const chip = chipList.createSpan({ cls: 'inspector-chip', text: name });
-                chip.setCssStyles({
-                    padding: '2px 10px',
-                    borderRadius: '10px',
-                    fontSize: '12px',
-                    background: 'var(--background-modifier-border)',
-                    color: 'var(--text-normal)',
-                });
+                applyStaticStyleClasses(chip, [{ property: "padding", className: "sl-generated-style-padding-2px-10px" }, { property: "border-radius", className: "sl-generated-style-border-radius-10px" }, { property: "font-size", className: "sl-generated-style-font-size-12px" }, { property: "background", className: "sl-generated-style-background-var-background-modifier-border" }, { property: "color", className: "sl-generated-style-color-var-text-normal" }]);
             }
         }
 
@@ -3870,27 +3601,15 @@ export class PlotgridView extends ItemView {
             const section = container.createDiv('inspector-section');
             section.createSpan({ cls: 'inspector-label', text: 'Tags:' });
             const tagList = section.createDiv('inspector-tag-list');
-            tagList.setCssStyles({
-                display: 'flex',
-                flexWrap: 'wrap',
-                gap: '4px',
-                marginTop: '4px',
-            });
+            applyStaticStyleClasses(tagList, [{ property: "display", className: "sl-generated-style-display-flex" }, { property: "flex-wrap", className: "sl-generated-style-flex-wrap-wrap" }, { property: "gap", className: "sl-generated-style-gap-4px" }, { property: "margin-top", className: "sl-generated-style-margin-top-4px" }]);
             const tagColors = this.plugin?.settings.tagColors || {};
             const scheme = this.plugin?.settings.colorScheme || 'mocha';
             const allTagsSorted = [...result.tags].sort();
             for (const tag of result.tags) {
                 const chip = tagList.createSpan({ cls: 'inspector-tag-chip', text: `#${tag}` });
-                chip.setCssStyles({
-                    padding: '2px 8px',
-                    borderRadius: '10px',
-                    fontSize: '12px',
-                });
+                applyStaticStyleClasses(chip, [{ property: "padding", className: "sl-generated-style-padding-2px-8px" }, { property: "border-radius", className: "sl-generated-style-border-radius-10px" }, { property: "font-size", className: "sl-generated-style-font-size-12px" }]);
                 const chipColor = resolveTagColor(tag, allTagsSorted.indexOf(tag), scheme, tagColors, getPlotlineHSL(this.plugin!.settings));
-                chip.setCssStyles({
-                    background: chipColor,
-                    color: contrastTextColor(chipColor),
-                });
+                applyStaticStyleClasses(chip, [], { background: chipColor, color: contrastTextColor(chipColor) });
             }
         }
     }
@@ -3898,10 +3617,10 @@ export class PlotgridView extends ItemView {
     private hideCellInspector(): void {
         if (this.inspectorEl) {
             this.inspectorEl.empty();
-            this.inspectorEl.setCssStyles({ display: 'none' });
+            applyStaticStyleClasses(this.inspectorEl, [{ property: "display", className: "sl-generated-style-display-none" }]);
         }
     }
 }
 
 export default PlotgridView;
-/* eslint-enable @typescript-eslint/no-floating-promises, @typescript-eslint/no-misused-promises, @typescript-eslint/no-unnecessary-type-assertion, @typescript-eslint/no-redundant-type-constituents, @typescript-eslint/no-unused-vars -- end of file-wide suppression block opened at line 1 */
+/* eslint-enable @typescript-eslint/no-floating-promises, @typescript-eslint/no-unnecessary-type-assertion, @typescript-eslint/no-redundant-type-constituents, @typescript-eslint/no-unused-vars -- end of file-wide suppression block opened at line 1 */

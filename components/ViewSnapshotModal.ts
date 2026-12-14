@@ -1,7 +1,8 @@
-/* eslint-disable @typescript-eslint/no-misused-promises, no-empty -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
+/* eslint-disable no-empty -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
 import * as obsidian from 'obsidian';
 import type { ViewSnapshotService, ViewSnapshotMeta } from '../services/ViewSnapshotService';
 import { App, Modal, Notice } from 'obsidian';
+import { runAsyncCallback } from '../utils/asyncCallback';
 
 /* ─── Manage Snapshots Modal ──────────────────────────────── */
 
@@ -32,11 +33,11 @@ class ManageSnapshotsModal extends Modal {
         const newDiv = header.createDiv({ cls: 'sl-snapshot-new-btn clickable-icon' });
         obsidian.setIcon(newDiv, 'plus');
         newDiv.setAttribute('aria-label', 'New snapshot');
-        newDiv.addEventListener('click', async () => {
+        newDiv.addEventListener('click',  () => runAsyncCallback(async () => {
             const snap = await this.service.createSnapshot(`Snapshot ${await this.service.getNextId()}`);
             new Notice(`Created snapshot #${snap.id}`);
             await this.renderList();
-        });
+        }));
 
         this.listEl = this.contentEl.createDiv({ cls: 'sl-snapshot-list' });
         await this.renderList();
@@ -84,7 +85,7 @@ class ManageSnapshotsModal extends Modal {
             const loadDiv = actions.createDiv({ cls: 'sl-snapshot-action-btn clickable-icon', attr: { 'aria-label': 'Load' } });
             obsidian.setIcon(loadDiv, 'upload');
             loadDiv.createSpan({ text: 'Load' });
-            loadDiv.addEventListener('click', async () => {
+            loadDiv.addEventListener('click',  () => runAsyncCallback(async () => {
                 const ok = await this.service.restoreSnapshot(meta.id);
                 if (ok) {
                     new Notice(`Loaded snapshot #${meta.id} "${meta.name}".`);
@@ -92,7 +93,7 @@ class ManageSnapshotsModal extends Modal {
                 } else {
                     new Notice('Failed to load snapshot.');
                 }
-            });
+            }));
         }
 
         const editDiv = actions.createDiv({ cls: 'sl-snapshot-action-btn clickable-icon', attr: { 'aria-label': 'Edit' } });
@@ -103,11 +104,11 @@ class ManageSnapshotsModal extends Modal {
 
         const deleteDiv = actions.createDiv({ cls: 'sl-snapshot-action-btn clickable-icon sl-snapshot-delete', attr: { 'aria-label': 'Delete' } });
         obsidian.setIcon(deleteDiv, 'trash-2');
-        deleteDiv.addEventListener('click', async () => {
+        deleteDiv.addEventListener('click',  () => runAsyncCallback(async () => {
             await this.service.deleteSnapshot(meta.id);
             new Notice(`Deleted snapshot #${meta.id}.`);
             await this.renderList();
-        });
+        }));
     }
 
     private openEditInline(meta: ViewSnapshotMeta, row: HTMLElement) {
@@ -126,18 +127,18 @@ class ManageSnapshotsModal extends Modal {
         const saveDiv = btns.createDiv({ cls: 'sl-snapshot-action-btn clickable-icon', attr: { 'aria-label': 'Save' } });
         obsidian.setIcon(saveDiv, 'check');
         saveDiv.createSpan({ text: 'Save' });
-        saveDiv.addEventListener('click', async () => {
+        saveDiv.addEventListener('click',  () => runAsyncCallback(async () => {
             const n = nameInput.value.trim();
             if (!n) { new Notice('Name is required.'); return; }
             await this.service.updateMeta(meta.id, n, descInput.value.trim());
             await this.renderList();
-        });
+        }));
 
         const cancelDiv = btns.createDiv({ cls: 'sl-snapshot-action-btn clickable-icon', attr: { 'aria-label': 'Cancel' } });
         obsidian.setIcon(cancelDiv, 'x');
-        cancelDiv.addEventListener('click', () => this.renderList());
+        cancelDiv.addEventListener('click', () => runAsyncCallback(() => this.renderList()));
 
         window.setTimeout(() => nameInput.focus(), 30);
     }
 }
-/* eslint-enable @typescript-eslint/no-misused-promises, no-empty -- end of file-wide suppression block opened at line 1 */
+/* eslint-enable no-empty -- end of file-wide suppression block opened at line 1 */

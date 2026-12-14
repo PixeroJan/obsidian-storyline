@@ -12,6 +12,7 @@ StoryLine transforms your Obsidian vault into a full-featured book planning and 
 - [Getting Started](#getting-started)
 - [Views](#views)
   - [Board View](#board-view)
+    - [Volumes](#volumes)
   - [Corkboard Mode](#corkboard-mode)
   - [Plotgrid View](#plotgrid-view)
   - [Timeline View](#timeline-view)
@@ -164,6 +165,14 @@ The main workspace — a Kanban-style board that displays your scenes as cards.
 - **Act labels** — custom labels on act dividers (e.g., beat names); inline-editable.
 - **Chapter labels** — give chapters project-level display names without changing the chapter number stored on scenes. Right-click a chapter column header to rename its label; the name is shown in chapter columns and other chapter headings, including manuscript exports.
 
+#### Volumes
+
+Volumes group numbered acts within a book. From the Board or Timeline, open **Manage story structure** and choose **Manage volumes**.
+
+- Give each volume a title and assign acts by number or range, such as `1-3, 5`. An act can belong to only one volume. Prologue and Epilogue cannot be assigned.
+- Optionally set a word goal and deadline for each volume. These are separate from the book's goals.
+- Choose **All volumes** or a specific volume from the toolbar selector to filter the Board, Plot Grid, Timeline, Plotlines, Manuscript, Statistics, and exports. Unassigned scenes, Prologue, and Epilogue remain visible in scene views; Statistics counts only scenes assigned to the selected volume.
+
 ### Scene Filename Synchronization
 
 Run the Command Palette command **Synchronize scene filenames from metadata** when a project is active. StoryLine shows a preview of every proposed filename before applying the changes. The command uses each scene's current act and sequence metadata, handles filename swaps safely, and does not change scene frontmatter or body content.
@@ -216,9 +225,13 @@ Visualize your scenes on a chronological timeline.
 - Supports multiple timelines for complex narratives.
 - Add acts and chapters from the toolbar.
 - **Chapter dividers** — dividers appear when the chapter changes. Right-click one to set or clear its project-level display label; scene chapter values and sorting remain unchanged.
+- **Arc Point filter** — show all scenes, regular scenes only, or Arc Points only. The selection is remembered.
+- **Off-page lanes** — when grouped by plotline, off-page lanes follow on-page lanes and use a distinct tint.
 - **Order Toggle** — switch between **Reading Order** (scene sequence) and **Chronological Order** (in-story timeline). See [Reading Order vs Chronological Order](#reading-order-vs-chronological-order).
 - **Dual-order badges** — each scene card shows both its reading-order number and chronological-order number.
 - **Beat Sheet Templates** — apply a story structure template from the Structure modal.
+- **Plotline color accents** — optional plotline stripes on scene cards; configure transfer targets under **Settings → Plotline Color Scheme**.
+- **Manage story structure** — open the collapsible Acts, Chapters, and Templates sections from the command palette or the structure button.
 - **Act labels** — custom beat/act labels are displayed on timeline dividers and are inline-editable.
 - **Swimlane mode** — see [Timeline Swimlanes](#timeline-swimlanes).
 - **Multi-select** — ctrl/cmd-click to select multiple scenes. Right-click a selected scene for bulk actions.
@@ -237,15 +250,17 @@ Track your story's plotlines (tags) across the narrative. Two view modes are ava
 - **Hover details** show title, subtitle, synopsis, Arc Point status, plotlines, and story date/time when available.
 - **Drag to pan** — click and drag the map to navigate large stories.
 - **Per-tag color picker** — click the palette icon next to any plotline header to assign a custom color. Right-click a header for "Change color" / "Reset color".
+- **On-page / Off-page zones** — mark a plotline Off page from its context menu. Off-page lines are grouped after on-page lines in the list and Subway views.
 
 #### List View
 - Each plotline (tag) gets its own row showing which scenes it appears in.
 - Quickly see which plotlines are active, dormant, or unresolved.
 
 #### Common Features
-- **Rename** or **delete** plotlines across all scenes at once.
+- **Rename** or **delete** plotlines across all scenes at once. Confirmation previews count the full project, including inactive scenes and corkboard notes; renaming onto an existing tag merges tags without duplicates and preserves destination metadata when present.
 - **Descriptions / notes** *(new in 1.10.51)* — click the **file-text** icon on a plotline header to add a short note reminding you what the plotline is supposed to do. The description is shown under the plotline header in list view, and is carried over when you rename the plotline. Useful for tracking open threads ("the mage in the tower") without resorting to a full plotline for every small detail.
 - **Thread ends at** — choose the scene where a plotline resolves. Plot-hole checks ignore later appearances of that plotline while still checking for gaps between Acts up to its ending scene.
+- **Stable colors** — plotline colors stay consistent when lanes are filtered or hidden. Optional color accents are available in Plot Grid, Timeline, Inspector, and filter chips; Story Navigator accents are enabled by default.
 - Visualize plotline density and coverage.
 - Scenes default to **reading order** (chapter). Toggle to chronological order from the toolbar.
 
@@ -381,14 +396,18 @@ These rules are applied by the Link Scanner when it scans scene bodies for plain
 
 ### Stats View
 
-A statistics dashboard organized into eight collapsible sections. Click any section header to expand or collapse it.
+A statistics dashboard organized into collapsible sections. Click any section header to expand or collapse it.
 Section defaults can be set to expanded, collapsed, or remembered so the dashboard reopens with the sections arranged to your preference.
 
-#### 1. Overview (open by default)
-- **Word count progress** — actual vs. project goal with a progress bar.
+#### 1. Project Overview (open by default)
+- **Word count progress** — actual vs. the book's word goal with a progress bar. Set **Book word goal** in this section; leave it blank to use Settings → Writing Goals → Project Word Goal.
 - **Sticky note exclusion** — corkboard sticky notes are excluded from scene totals, word/character totals, progress calculations, and Stats breakdowns.
 - **Estimated reading time** — calculated from total words.
 - **Pace projection** — words per day needed to hit your goal, with an estimated completion date.
+
+#### Series overview (series books)
+- Appears when the active book belongs to a series. See combined series totals and each book's scenes, structure, status, and word-goal progress.
+- Choose **Open book** on a row to switch to that book.
 
 #### 2. Writing Sprint (open by default)
 - **Session stats** — words written this session, duration, words per minute.
@@ -444,6 +463,9 @@ Section defaults can be set to expanded, collapsed, or remembered so the dashboa
 
 #### 8. Warnings (open by default)
 - **Plot hole detection** — automated warnings grouped by category (see [Plot Hole Detection](#plot-hole-detection)).
+- **Off page coverage** — track Arc Point stages on off-page plotlines and whether each stage is linked to a realizing scene with `realizedBy`.
+- **Arc Point warnings** — **Settings → Scene Cards → Exclude arc points from plot warnings** is on by default and is independent of word-count exclusion.
+
 
 ### Navigator View
 
@@ -499,7 +521,7 @@ A standalone sidebar panel that shows the full Inspector for the currently activ
 
 ### Research Sidebar
 
-A right-sidebar panel for collecting and browsing research material alongside your writing. Research posts are stored as Markdown files in the `Research/` folder inside your project.
+A right-sidebar panel for collecting and browsing research material alongside your writing. Research posts are Markdown files in a `Research/` folder. Standalone projects use their own project folder; books in a series share the series-level `Research/` folder, alongside (not inside) the shared `Codex/`. New series research is stored there so every book in that series can see it. Existing book-local and legacy `Codex/Research/` folders remain searchable for compatibility.
 
 #### Post Types
 
@@ -886,7 +908,7 @@ Both the Board and StoryLine views have an **All / Scenes / Arc Points** toggle 
 - **Scenes** — show only regular scenes (no Arc Points).
 - **Arc Points** — show only Arc Points.
 
-Arc Points are included in word counts, stats, and exports just like any other scene. If you prefer to exclude Arc Point scenes from aggregate word counts (Stats view, Manuscript footer), enable **Settings → Scene Cards → Exclude Arc Points from word count**. This is on by default. Individual scene cards still show their own word count regardless of this setting.
+Arc Points are included in exports by default. In the Export dialog, turn off **Include arc points** to omit them from any non-Codex export format. If you prefer to exclude Arc Point scenes from aggregate word counts (Stats view, Manuscript footer), enable **Settings → Scene Cards → Exclude Arc Points from word count**. This is on by default. Statistics plot warnings have a separate **Exclude arc points from plot warnings** setting, also on by default. Individual scene cards still show their own word count regardless of these settings.
 
 ---
 
@@ -1044,6 +1066,8 @@ Override individual tag colors without changing the whole scheme:
 - **From Settings** — in the Color Coding section, each tag appears as a compact chip with a color swatch. Click the swatch to pick a custom color; click the × to reset.
 
 Overrides persist across sessions and take priority over the active scheme.
+
+Under **Settings → Plotline Color Scheme → Transfer plotline colors to**, enable accents independently for Plot Grid, Timeline, Inspector, or filter chips. Story Navigator accents are enabled by default. These display preferences do not change plotline tags or scene metadata.
 
 All color coding is **theme-aware** — colors automatically adapt to your current Obsidian theme (dark or light mode).
 
@@ -1926,7 +1950,7 @@ Series Mode lets you group multiple book projects into a **series** with a share
 2. **From Settings:** Go to **Settings → Project Management** and click **Create Series…**.
    *Or from the command palette:* **Create Series from Current Project**.
 3. Enter a series name.
-4. StoryLine creates a series folder, moves your book into it, migrates the Codex to the series level, and writes a `series.json` manifest.
+4. StoryLine creates a series folder, moves your book into it, migrates the Codex to the series level, writes a `series.json` manifest, and creates a series-level `Research/` folder shared by all books.
 
 ### Adding a Book to an Existing Series
 1. Open the project you want to add.
@@ -1953,8 +1977,12 @@ Open the **Series Management Modal** from **Settings → Project Management → 
 - Remove books from the series (moves the book out of the series folder; the book is kept as a standalone project).
 - **Delete a book permanently** (**trash** icon) — trashes the book's folder and removes it from the series. A type-to-confirm warning modal is shown first.
 
+Open **Stats** from the view switcher while a series book is active. The **Series overview** section appears below **Project Overview** and shows combined totals followed by each book's scenes, structure, status, and word-goal progress. Choose **Open book** on a row to switch to that book.
+
 ### How It Works
 - When a project has a `seriesId` in its frontmatter, all Codex paths (Characters, Locations, custom categories) resolve to the **series-level** Codex folder instead of the book-local one.
+- Research remains separate from Codex. Every book in a series reads and creates research posts in the series-level `Research/` folder; standalone projects use their own `Research/` folder.
+- Codex category definitions and enabled categories are shared for a series. Older member-book category settings are recovered if the series has not yet saved its shared category file.
 - All existing views — Characters, Locations, Codex Hub, Relationship Map, Story Graph, Link Scanner — work transparently with the shared Codex.
 - The project selector toolbar shows a **series badge** (library icon + series name) when the active project belongs to a series.
 - **Settings → Project Management** provides buttons for Rename book, Create series, and Manage series — everything is accessible without the command palette.
@@ -2001,14 +2029,21 @@ StoryLine/
       Characters/
       Locations/
       [Custom]/
-    Book One.md
+    Research/                ← Shared research posts; separate from Codex
+    System/
+      codex-categories.json  ← Shared category definitions and enabled IDs
     Book One/
+      Book One.md
       Scenes/
       System/
-    Book Two.md
+      Research/              ← Legacy/member-local Research remains readable
+      Codex/                 ← Optional book-only entities
     Book Two/
+      Book Two.md
       Scenes/
       System/
+      Research/              ← Legacy/member-local Research remains readable
+      Codex/                 ← Optional book-only entities
 ```
 
 > **Rule:** A solo book has a local Codex. A series book uses the series Codex by default. From v1.9.5, series books may additionally keep book-only entities in their per-project `Codex/Characters` and `Codex/Locations` folders — use the right-click **Promote / Demote** actions to move entities between scopes.

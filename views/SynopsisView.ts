@@ -5,6 +5,7 @@ import { SceneManager } from '../services/SceneManager';
 import { InfoPanelComponent } from '../components/InfoPanel';
 import { ManuscriptView } from './ManuscriptView';
 import { MANUSCRIPT_VIEW_TYPE, SYNOPSIS_VIEW_TYPE } from '../constants';
+import { applyStaticStyleClasses } from '../utils/staticStyles';
 
 /**
  * Standalone Synopsis view — mirrors the focused scene's `synopsis`
@@ -138,7 +139,7 @@ export class SynopsisView extends ItemView {
     private refreshEmptyState(): void {
         if (!this.emptyEl) return;
         const hasScene = !!this.synopsisPanel?.getCurrentScene();
-        this.emptyEl.setCssStyles({ display: hasScene ? 'none' : 'block' });
+        applyStaticStyleClasses(this.emptyEl, [], { display: hasScene ? 'none' : 'block' });
     }
 }
  

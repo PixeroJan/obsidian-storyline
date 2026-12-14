@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-floating-promises, @typescript-eslint/no-misused-promises -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
+/* eslint-disable @typescript-eslint/no-floating-promises -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
 import { WorkspaceLeaf } from 'obsidian';
 import * as obsidian from 'obsidian';
 import type SceneCardsPlugin from '../main';
@@ -17,6 +17,9 @@ import {
     MANUSCRIPT_VIEW_TYPE,
 } from '../constants';
 import { getBuiltinCodexCategory, makeCustomCodexCategory } from '../models/Codex';
+import { runAsyncCallback } from '../utils/asyncCallback';
+import { getVolumeScopeId, setVolumeScopeId } from '../utils/volumeScope';
+import { applyStaticStyleClasses } from '../utils/staticStyles';
 
 export interface ViewSwitcherEntry {
     type: string;
@@ -81,7 +84,7 @@ export function renderViewSwitcher(
                 showCodexDropdown(tab, plugin, leaf, activeViewType);
             });
         } else if (entry.type !== activeViewType) {
-            tab.addEventListener('click', async (e) => {
+            tab.addEventListener('click',  (e) => runAsyncCallback(async () => {
                 e.preventDefault();
                 try {
                     await leaf.setViewState({
@@ -94,8 +97,35 @@ export function renderViewSwitcher(
                     console.error('StoryLine: view switch failed, falling back', err);
                     plugin.activateView(entry.type);
                 }
-            });
+            }));
         }
+    }
+
+    const volumeScopedViews = new Set([
+        BOARD_VIEW_TYPE,
+        PLOTGRID_VIEW_TYPE,
+        TIMELINE_VIEW_TYPE,
+        STORYLINE_VIEW_TYPE,
+        MANUSCRIPT_VIEW_TYPE,
+        STATS_VIEW_TYPE,
+    ]);
+    const project = plugin.sceneManager?.activeProject;
+    if (project && project.volumes.length > 0 && volumeScopedViews.has(activeViewType)) {
+        const volumeSelect = switcher.createEl('select', {
+            cls: 'dropdown storyline-volume-scope',
+            attr: { 'aria-label': 'Volume scope' },
+        });
+        volumeSelect.createEl('option', { text: 'All volumes', value: '' });
+        for (const volume of project.volumes) {
+            volumeSelect.createEl('option', { text: volume.title || volume.id, value: volume.id });
+        }
+        volumeSelect.value = getVolumeScopeId(plugin.app, project);
+        attachTooltip(volumeSelect, 'Filter scene views by volume');
+        volumeSelect.addEventListener('change', () => {
+            if (setVolumeScopeId(plugin.app, project, volumeSelect.value)) {
+                void plugin.refreshOpenViews();
+            }
+        });
     }
 
     // Export button (after all view tabs)
@@ -188,10 +218,7 @@ function showCodexDropdown(
 
     // Position below the anchor tab
     const rect = anchor.getBoundingClientRect();
-    menu.setCssStyles({
-        top: `${rect.bottom + 2}px`,
-        left: `${rect.left}px`,
-    });
+    applyStaticStyleClasses(menu, [], { top: `${rect.bottom + 2}px`, left: `${rect.left}px` });
 
     const switchTo = async (viewType: string) => {
         menu.remove();
@@ -203,7 +230,7 @@ function showCodexDropdown(
     };
 
     // "Codex" hub item — reset to hub (no category selected)
-    addDropdownItem(menu, 'book-open', 'Codex', activeViewType === CODEX_VIEW_TYPE, async () => {
+    addDropdownItem(menu, 'book-open', 'Codex', activeViewType === CODEX_VIEW_TYPE,  () => runAsyncCallback(async () => {
         menu.remove();
         removeClickOutside();
         try {
@@ -215,16 +242,16 @@ function showCodexDropdown(
                 view.setActiveCategory('');
             }
         } catch { plugin.activateView(CODEX_VIEW_TYPE); }
-    });
+    }));
 
     // Divider
     menu.createDiv('codex-dropdown-divider');
 
     // Characters
-    addDropdownItem(menu, 'users', 'Characters', activeViewType === CHARACTER_VIEW_TYPE, () => switchTo(CHARACTER_VIEW_TYPE));
+    addDropdownItem(menu, 'users', 'Characters', activeViewType === CHARACTER_VIEW_TYPE, () => runAsyncCallback(() => switchTo(CHARACTER_VIEW_TYPE)));
 
     // Locations
-    addDropdownItem(menu, 'map-pin', 'Locations', activeViewType === LOCATION_VIEW_TYPE, () => switchTo(LOCATION_VIEW_TYPE));
+    addDropdownItem(menu, 'map-pin', 'Locations', activeViewType === LOCATION_VIEW_TYPE, () => runAsyncCallback(() => switchTo(LOCATION_VIEW_TYPE)));
 
     // Enabled codex categories
     const enabledIds = plugin.settings.codexEnabledCategories || [];
@@ -237,7 +264,7 @@ function showCodexDropdown(
         const def = builtin || custom;
         if (def) {
             // Codex category — navigate to CodexView with this category active
-            addDropdownItem(menu, def.icon, def.label, false, async () => {
+            addDropdownItem(menu, def.icon, def.label, false,  () => runAsyncCallback(async () => {
                 menu.remove();
                 removeClickOutside();
                 // Switch to CodexView, then set active category via the view instance
@@ -250,7 +277,7 @@ function showCodexDropdown(
                         view.setActiveCategory(id);
                     }
                 } catch { plugin.activateView(CODEX_VIEW_TYPE); }
-            });
+            }));
         }
     }
 
@@ -285,4 +312,4 @@ function addDropdownItem(
         onClick();
     });
 }
-/* eslint-enable @typescript-eslint/no-floating-promises, @typescript-eslint/no-misused-promises -- end of file-wide suppression block opened at line 1 */
+/* eslint-enable @typescript-eslint/no-floating-promises -- end of file-wide suppression block opened at line 1 */

@@ -1,10 +1,12 @@
-/* eslint-disable @typescript-eslint/no-floating-promises, @typescript-eslint/no-misused-promises -- floating promises are intentional in DOM/event handlers */
+/* eslint-disable @typescript-eslint/no-floating-promises -- floating promises are intentional in DOM/event handlers */
 import { EventRef, ItemView, MarkdownView, TFile, WorkspaceLeaf, WorkspaceSplit, setIcon } from 'obsidian';
 import type SceneCardsPlugin from '../main';
 import type { Scene } from '../models/Scene';
 import { SceneManager } from '../services/SceneManager';
 import { ManuscriptView } from './ManuscriptView';
 import { MANUSCRIPT_VIEW_TYPE, NOTES_VIEW_TYPE } from '../constants';
+import { runAsyncCallback } from '../utils/asyncCallback';
+import { applyStaticStyleClasses } from '../utils/staticStyles';
 
 /**
  * Standalone Notes sidebar view (#116).
@@ -50,19 +52,19 @@ export class NotesView extends ItemView {
         const container = viewContent.createDiv('sl-notes-view');
 
         const header = container.createDiv('sl-notes-editor-header');
-        header.createDiv({ cls: 'sl-notes-editor-title', text: 'Scene Notes' });
+        header.createDiv({ cls: 'sl-notes-editor-title', text: 'Scene notes' });
         const openBtn = header.createEl('button', {
             cls: 'clickable-icon sl-notes-open-btn',
             attr: { title: 'Open notes file in separate tab', 'aria-label': 'Open notes file' },
         });
         setIcon(openBtn, 'file-text');
-        openBtn.addEventListener('click', async () => {
+        openBtn.addEventListener('click',  () => runAsyncCallback(async () => {
             if (!this.currentNotesPath) return;
             const file = this.app.vault.getAbstractFileByPath(this.currentNotesPath);
             if (file instanceof TFile) {
                 await this.app.workspace.getLeaf('tab').openFile(file, { state: { mode: 'source', source: false } });
             }
-        });
+        }));
 
         // Real embedded Obsidian MarkdownView. This is intentionally not the
         // custom InfoPanel notes renderer: it gives native Live Preview editing.
@@ -153,11 +155,11 @@ export class NotesView extends ItemView {
             cls: 'sl-notes-create-btn',
             text: 'Click to add notes…',
         });
-        addBtn.addEventListener('click', async () => {
+        addBtn.addEventListener('click',  () => runAsyncCallback(async () => {
             const path = await this.sceneManager.getOrCreateSceneNotesFile(scene);
             await this.mountNotesEditor(path);
             this.refreshEmptyState();
-        });
+        }));
     }
 
     private updateForActiveFile(): void {
@@ -257,8 +259,8 @@ export class NotesView extends ItemView {
     private refreshEmptyState(): void {
         if (!this.emptyEl) return;
         const hasScene = !!this.currentScenePath;
-        this.emptyEl.setCssStyles({ display: hasScene ? 'none' : 'block' });
-        this.editorHost?.setCssStyles({ display: hasScene ? 'flex' : 'none' });
+        applyStaticStyleClasses(this.emptyEl, [], { display: hasScene ? 'none' : 'block' });
+        ((styleElement) => { if (styleElement == null) return; applyStaticStyleClasses(styleElement, [], { display: hasScene ? 'flex' : 'none' }); })(this.editorHost);
     }
 }
-/* eslint-enable @typescript-eslint/no-floating-promises, @typescript-eslint/no-misused-promises -- end of file-wide suppression block opened at line 1 */
+/* eslint-enable @typescript-eslint/no-floating-promises -- end of file-wide suppression block opened at line 1 */

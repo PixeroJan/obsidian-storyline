@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-floating-promises, @typescript-eslint/no-misused-promises, @typescript-eslint/no-unnecessary-type-assertion -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
+/* eslint-disable @typescript-eslint/no-floating-promises, @typescript-eslint/no-unnecessary-type-assertion -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
 import { App, ItemView, WorkspaceLeaf, Modal, Setting, Notice } from 'obsidian';
 import * as obsidian from 'obsidian';
 import type SceneCardsPlugin from '../main';
@@ -29,6 +29,8 @@ import {
     type CustomSection,
 } from '../components/CustomSectionsRenderer';
 import type { UniversalFieldTemplate } from '../services/FieldTemplateService';
+import { runAsyncCallback } from '../utils/asyncCallback';
+import { applyStaticStyleClasses } from '../utils/staticStyles';
 
 /**
  * Codex View — central hub for all codex categories.
@@ -689,11 +691,11 @@ export class CodexView extends ItemView {
         const backIcon = backBtn.createSpan();
         obsidian.setIcon(backIcon, 'circle-arrow-left');
         backBtn.createSpan({ text: ` All ${catDef.label}` });
-        backBtn.addEventListener('click', async () => {
+        backBtn.addEventListener('click',  () => runAsyncCallback(async () => {
             await this.flushPendingSave();
             this.selectedEntry = null;
             if (this.rootContainer) this.renderView(this.rootContainer);
-        });
+        }));
 
         const headerRight = header.createDiv('codex-detail-header-right');
 
@@ -840,7 +842,7 @@ export class CodexView extends ItemView {
             },
         });
         obsidian.setIcon(hideCatBtn, 'eye-off');
-        hideCatBtn.addEventListener('click', async (e) => {
+        hideCatBtn.addEventListener('click',  (e) => runAsyncCallback(async () => {
             e.stopPropagation();
             const settings = this.plugin.settings;
             if (!settings.hiddenCategories[catDef.id]) settings.hiddenCategories[catDef.id] = [];
@@ -848,7 +850,7 @@ export class CodexView extends ItemView {
             if (!list.includes(cat.title)) list.push(cat.title);
             await this.plugin.saveSettings();
             if (this.rootContainer) this.renderView(this.rootContainer);
-        });
+        }));
 
         // '+' button to add a universal field to this section
         const addFieldBtn = sectionHeader.createEl('button', {
@@ -871,7 +873,7 @@ export class CodexView extends ItemView {
                 this.app,
                 cat.title,
                 null,
-                async (template, positionAfterId) => {
+                 (template, positionAfterId) => runAsyncCallback(async () => {
                     template.category = catDef.id;
                     await this.plugin.fieldTemplates.add(template);
                     if (positionAfterId !== undefined) {
@@ -881,7 +883,7 @@ export class CodexView extends ItemView {
                         );
                     }
                     if (this.rootContainer) this.renderView(this.rootContainer);
-                },
+                }),
                 undefined,
                 sectionNames,
                 existingSiblings,
@@ -929,14 +931,14 @@ export class CodexView extends ItemView {
                     cls: 'hidden-fields-toggle-link',
                 });
                 const hiddenContainer = body.createDiv('hidden-fields-container');
-                hiddenContainer.setCssStyles({ display: 'none' });
+                applyStaticStyleClasses(hiddenContainer, [{ property: "display", className: "sl-generated-style-display-none" }]);
                 for (const field of hiddenFieldsInCat) {
                     this.renderField(hiddenContainer, field, draft, catDef);
                 }
                 let showing = false;
                 toggleEl.addEventListener('click', () => {
                     showing = !showing;
-                    hiddenContainer.setCssStyles({ display: showing ? '' : 'none' });
+                    applyStaticStyleClasses(hiddenContainer, [], { display: showing ? '' : 'none' });
                     toggleEl.querySelector('a')!.textContent = showing
                         ? `Hide ${hiddenFieldsInCat.length} hidden field${hiddenFieldsInCat.length > 1 ? 's' : ''}`
                         : `Show ${hiddenFieldsInCat.length} hidden field${hiddenFieldsInCat.length > 1 ? 's' : ''}`;
@@ -962,14 +964,14 @@ export class CodexView extends ItemView {
             cls: 'hidden-fields-toggle-link',
         });
         const hiddenContainer = parent.createDiv('hidden-categories-container');
-        hiddenContainer.setCssStyles({ display: 'none' });
+        applyStaticStyleClasses(hiddenContainer, [{ property: "display", className: "sl-generated-style-display-none" }]);
         for (const cat of hiddenCategoryList) {
             this.renderHiddenFieldCategory(hiddenContainer, cat, draft, catDef);
         }
         let showing = false;
         toggleEl.addEventListener('click', () => {
             showing = !showing;
-            hiddenContainer.setCssStyles({ display: showing ? '' : 'none' });
+            applyStaticStyleClasses(hiddenContainer, [], { display: showing ? '' : 'none' });
             toggleEl.querySelector('a')!.textContent = showing
                 ? `Hide ${count} hidden categor${count > 1 ? 'ies' : 'y'}`
                 : `Show ${count} hidden categor${count > 1 ? 'ies' : 'y'}`;
@@ -1012,7 +1014,7 @@ export class CodexView extends ItemView {
             },
         });
         obsidian.setIcon(showCatBtn, 'eye');
-        showCatBtn.addEventListener('click', async (e) => {
+        showCatBtn.addEventListener('click',  (e) => runAsyncCallback(async () => {
             e.stopPropagation();
             const settings = this.plugin.settings;
             const list = settings.hiddenCategories[catDef.id] ?? [];
@@ -1020,7 +1022,7 @@ export class CodexView extends ItemView {
             if (idx >= 0) list.splice(idx, 1);
             await this.plugin.saveSettings();
             if (this.rootContainer) this.renderView(this.rootContainer);
-        });
+        }));
 
         if (!isCollapsed) {
             const body = section.createDiv('codex-section-body');
@@ -1071,7 +1073,7 @@ export class CodexView extends ItemView {
                 attr: { 'aria-label': isHidden ? 'Show this field' : 'Hide this field' },
             });
             obsidian.setIcon(hideBtn, isHidden ? 'eye' : 'eye-off');
-            hideBtn.addEventListener('click', async (e) => {
+            hideBtn.addEventListener('click',  (e) => runAsyncCallback(async () => {
                 e.stopPropagation();
                 const settings = this.plugin.settings;
                 if (!settings.hiddenFields[catDef.id]) settings.hiddenFields[catDef.id] = [];
@@ -1084,7 +1086,7 @@ export class CodexView extends ItemView {
                 }
                 await this.plugin.saveSettings();
                 if (this.rootContainer) this.renderView(this.rootContainer);
-            });
+            }));
         }
 
         const currentValue = this.formatFieldValue(draft[key]);
@@ -1114,15 +1116,15 @@ export class CodexView extends ItemView {
                 draft[key] = textarea.value;
                 this.scheduleSave(draft);
                 // Auto-grow
-                textarea.setCssStyles({ height: "auto" });
+                applyStaticStyleClasses(textarea, [{ property: "height", className: "sl-generated-style-height-auto" }]);
 
-                textarea.setCssStyles({ height: textarea.scrollHeight + 'px' });
+                applyStaticStyleClasses(textarea, [], { height: textarea.scrollHeight + 'px' });
             });
             // Initial auto-grow
             window.requestAnimationFrame(() => {
-                textarea.setCssStyles({ height: "auto" });
+                applyStaticStyleClasses(textarea, [{ property: "height", className: "sl-generated-style-height-auto" }]);
 
-                textarea.setCssStyles({ height: textarea.scrollHeight + 'px' });
+                applyStaticStyleClasses(textarea, [], { height: textarea.scrollHeight + 'px' });
             });
         } else {
             const input = row.createEl('input', {
@@ -1137,7 +1139,7 @@ export class CodexView extends ItemView {
 
             // Name field: cascade rename on blur
             if (key === 'name') {
-                input.addEventListener('blur', async () => {
+                input.addEventListener('blur',  () => runAsyncCallback(async () => {
                     const newName = input.value.trim();
                     if (newName && newName !== draft.name) {
                         try {
@@ -1149,7 +1151,7 @@ export class CodexView extends ItemView {
                             new Notice(`Rename failed: ${err instanceof Error ? err.message : String(err)}`);
                         }
                     }
-                });
+                }));
             }
         }
     }
@@ -1217,22 +1219,22 @@ export class CodexView extends ItemView {
             attr: { title: 'Move field up', 'aria-label': 'Move field up' },
         });
         obsidian.setIcon(upBtn, 'chevron-up');
-        upBtn.addEventListener('click', async (e) => {
+        upBtn.addEventListener('click',  (e) => runAsyncCallback(async () => {
             e.stopPropagation();
             await this.plugin.fieldTemplates.moveEntryUp(section, category, builtInKeys, 'builtin', fieldKey);
             if (this.rootContainer) this.renderView(this.rootContainer);
-        });
+        }));
 
         const downBtn = labelEl.createSpan({
             cls: 'field-move-btn',
             attr: { title: 'Move field down', 'aria-label': 'Move field down' },
         });
         obsidian.setIcon(downBtn, 'chevron-down');
-        downBtn.addEventListener('click', async (e) => {
+        downBtn.addEventListener('click',  (e) => runAsyncCallback(async () => {
             e.stopPropagation();
             await this.plugin.fieldTemplates.moveEntryDown(section, category, builtInKeys, 'builtin', fieldKey);
             if (this.rootContainer) this.renderView(this.rootContainer);
-        });
+        }));
     }
 
     private renderUniversalField(
@@ -1267,7 +1269,7 @@ export class CodexView extends ItemView {
                 this.app,
                 tpl.section,
                 tpl,
-                async (updated, positionAfterId) => {
+                 (updated, positionAfterId) => runAsyncCallback(async () => {
                     await this.plugin.fieldTemplates.update(tpl.id, updated);
                     if (positionAfterId !== undefined) {
                         await this.plugin.fieldTemplates.moveAfter(
@@ -1276,11 +1278,11 @@ export class CodexView extends ItemView {
                         );
                     }
                     if (this.rootContainer) this.renderView(this.rootContainer);
-                },
-                async () => {
+                }),
+                 () => runAsyncCallback(async () => {
                     await this.plugin.fieldTemplates.remove(tpl.id);
                     if (this.rootContainer) this.renderView(this.rootContainer);
-                },
+                }),
                 undefined,
                 siblings,
             );
@@ -1293,26 +1295,26 @@ export class CodexView extends ItemView {
             attr: { title: 'Move field up', 'aria-label': 'Move field up' },
         });
         obsidian.setIcon(moveUpBtn, 'chevron-up');
-        moveUpBtn.addEventListener('click', async (e) => {
+        moveUpBtn.addEventListener('click',  (e) => runAsyncCallback(async () => {
             e.stopPropagation();
             await this.plugin.fieldTemplates.moveEntryUp(
                 tpl.section, tpl.category, builtInKeys ?? [], 'universal', tpl.id,
             );
             if (this.rootContainer) this.renderView(this.rootContainer);
-        });
+        }));
 
         const moveDownBtn = labelWrap.createSpan({
             cls: 'codex-universal-move-btn',
             attr: { title: 'Move field down', 'aria-label': 'Move field down' },
         });
         obsidian.setIcon(moveDownBtn, 'chevron-down');
-        moveDownBtn.addEventListener('click', async (e) => {
+        moveDownBtn.addEventListener('click',  (e) => runAsyncCallback(async () => {
             e.stopPropagation();
             await this.plugin.fieldTemplates.moveEntryDown(
                 tpl.section, tpl.category, builtInKeys ?? [], 'universal', tpl.id,
             );
             if (this.rootContainer) this.renderView(this.rootContainer);
-        });
+        }));
 
         // Input control based on template type
         if (tpl.type === 'multi-select') {
@@ -1345,7 +1347,7 @@ export class CodexView extends ItemView {
             // `filter`, `contain` or other properties that establish a
             // containing block (which made the popup drift off the input).
             const msDropdown = activeDocument.body.createDiv('universal-multi-dropdown');
-            msDropdown.setCssStyles({ display: 'none' });
+            applyStaticStyleClasses(msDropdown, [{ property: "display", className: "sl-generated-style-display-none" }]);
             this._portaledDropdowns.push(msDropdown);
 
             const renderPills = () => {
@@ -1369,22 +1371,14 @@ export class CodexView extends ItemView {
                 msDropdown.empty();
                 const lf = filter.toLowerCase();
                 const available = allOptions.filter(o => !selected.includes(o) && o.toLowerCase().includes(lf));
-                if (available.length === 0) { msDropdown.setCssStyles({ display: 'none' }); return; }
-                msDropdown.setCssStyles({ display: '' });
+                if (available.length === 0) { applyStaticStyleClasses(msDropdown, [{ property: "display", className: "sl-generated-style-display-none" }]); return; }
+                applyStaticStyleClasses(msDropdown, [], { display: '' });
                 // Issue #91 — reposition via fixed coords so the popup escapes section overflow
                 const r = msInput.getBoundingClientRect();
                 const spaceBelow = window.innerHeight - r.bottom;
                 const popupMax = 200;
                 const flipUp = spaceBelow < 120 && r.top > spaceBelow;
-                msDropdown.setCssStyles({
-                    position: 'fixed',
-                    left: r.left + 'px',
-                    width: r.width + 'px',
-                    top: flipUp ? '' : (r.bottom + 'px'),
-                    bottom: flipUp ? (window.innerHeight - r.top) + 'px' : '',
-                    maxHeight: Math.min(popupMax, flipUp ? r.top - 8 : spaceBelow - 8) + 'px',
-                    zIndex: '1000',
-                });
+                applyStaticStyleClasses(msDropdown, [{ property: "position", className: "sl-generated-style-position-fixed" }, { property: "z-index", className: "sl-generated-style-z-index-1000" }], { left: r.left + 'px', width: r.width + 'px', top: flipUp ? '' : (r.bottom + 'px'), bottom: flipUp ? (window.innerHeight - r.top) + 'px' : '', maxHeight: Math.min(popupMax, flipUp ? r.top - 8 : spaceBelow - 8) + 'px' });
                 for (const opt of available) {
                     const item = msDropdown.createDiv({ cls: 'universal-multi-dropdown-item', text: opt });
                     item.addEventListener('mousedown', (e) => {
@@ -1401,7 +1395,7 @@ export class CodexView extends ItemView {
 
             msInput.addEventListener('focus', () => updateMsDropdown(msInput.value));
             msInput.addEventListener('input', () => updateMsDropdown(msInput.value));
-            msInput.addEventListener('blur', () => { window.setTimeout(() => { msDropdown.setCssStyles({ display: 'none' }); }, 200); });
+            msInput.addEventListener('blur', () => { window.setTimeout(() => { applyStaticStyleClasses(msDropdown, [{ property: "display", className: "sl-generated-style-display-none" }]); }, 200); });
             msInput.addEventListener('keydown', (e: KeyboardEvent) => {
                 if (e.key === 'Enter' && msInput.value.trim()) {
                     e.preventDefault();
@@ -1452,8 +1446,8 @@ export class CodexView extends ItemView {
             });
             textarea.value = value;
             const autoGrow = () => {
-                textarea.setCssStyles({ height: 'auto' });
-                textarea.setCssStyles({ height: Math.max(textarea.scrollHeight, 48) + 'px' });
+                applyStaticStyleClasses(textarea, [{ property: "height", className: "sl-generated-style-height-auto" }]);
+                applyStaticStyleClasses(textarea, [], { height: Math.max(textarea.scrollHeight, 48) + 'px' });
             };
             window.setTimeout(autoGrow, 0);
             textarea.addEventListener('input', () => {
@@ -1528,7 +1522,7 @@ export class CodexView extends ItemView {
 
         const icon = header.createSpan({ cls: 'codex-section-icon' });
         obsidian.setIcon(icon, 'plus-circle');
-        header.createSpan({ cls: 'codex-section-title', text: 'Custom Fields' });
+        header.createSpan({ cls: 'codex-section-title', text: 'Custom fields' });
 
         header.addEventListener('click', () => {
             this.toggleSection(sectionKey);
@@ -1678,7 +1672,7 @@ export class CodexView extends ItemView {
 
         const icon = header.createSpan({ cls: 'codex-section-icon' });
         obsidian.setIcon(icon, 'library');
-        header.createSpan({ cls: 'codex-section-title', text: 'Appears In (Books)' });
+        header.createSpan({ cls: 'codex-section-title', text: 'Appears in (books)' });
 
         header.addEventListener('click', () => {
             this.toggleSection(sectionKey);
@@ -1752,15 +1746,15 @@ export class CodexView extends ItemView {
         }
 
         const body = wrapper.createDiv('character-gallery-body');
-        if (isCollapsed) body.setCssStyles({ display: 'none' });
+        if (isCollapsed) applyStaticStyleClasses(body, [{ property: "display", className: "sl-generated-style-display-none" }]);
 
         header.addEventListener('click', (e) => {
             if ((e.target as HTMLElement).closest('.character-section-add-field-btn')) return;
             if (!this.toggleSection(SECTION_KEY)) {
-                body.setCssStyles({ display: '' });
+                applyStaticStyleClasses(body, [], { display: '' });
                 obsidian.setIcon(chevron, 'chevron-down');
             } else {
-                body.setCssStyles({ display: 'none' });
+                applyStaticStyleClasses(body, [{ property: "display", className: "sl-generated-style-display-none" }]);
                 obsidian.setIcon(chevron, 'chevron-right');
             }
         });
@@ -1781,7 +1775,7 @@ export class CodexView extends ItemView {
                         cls: 'character-gallery-img',
                         attr: { src, alt: entry.caption || 'Gallery image' },
                     });
-                    img.setCssStyles({ cursor: 'pointer' });
+                    applyStaticStyleClasses(img, [{ property: "cursor", className: "sl-generated-style-cursor-pointer" }]);
                     img.addEventListener('click', () => {
                         const galleryWidth = wrapper.offsetWidth;
                         this.openGalleryLightbox(gallery, activeIndex, galleryWidth);
@@ -1910,13 +1904,13 @@ export class CodexView extends ItemView {
                 text.setPlaceholder(`Enter ${catDef.label.toLowerCase().replace(/s$/, '')} name`);
                 text.onChange(v => { nameValue = v; });
                 // Allow Enter to create
-                text.inputEl.addEventListener('keydown', async (e) => {
+                text.inputEl.addEventListener('keydown',  (e) => runAsyncCallback(async () => {
                     if (e.key === 'Enter' && nameValue.trim()) {
                         e.preventDefault();
                         modal.close();
                         await this.createEntry(nameValue.trim());
                     }
-                });
+                }));
                 // Auto-focus
                 window.setTimeout(() => text.inputEl.focus(), 50);
             });
@@ -2148,11 +2142,11 @@ export class CodexView extends ItemView {
             text: 'Mark as reviewed',
             cls: 'codex-stale-reviewed-btn',
         });
-        reviewBtn.addEventListener('click', async () => {
+        reviewBtn.addEventListener('click',  () => runAsyncCallback(async () => {
             await this.plugin.markCodexEntryReviewed(entry.filePath);
             section.remove();
             new Notice('Entry marked as reviewed');
-        });
+        }));
     }
 
     // ══════════════════════════════════════════════════
@@ -2187,14 +2181,7 @@ export class CodexView extends ItemView {
 
             // Sidebar toggle
             const sidebarLabel = row.createEl('label', { cls: 'codex-sidebar-toggle' });
-            sidebarLabel.setCssStyles({
-                marginLeft: 'auto',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-                fontSize: '11px',
-                opacity: '0.7',
-            });
+            applyStaticStyleClasses(sidebarLabel, [{ property: "margin-left", className: "sl-generated-style-margin-left-auto" }, { property: "display", className: "sl-generated-style-display-flex" }, { property: "align-items", className: "sl-generated-style-align-items-center" }, { property: "gap", className: "sl-generated-style-gap-4px" }, { property: "font-size", className: "sl-generated-style-font-size-11px" }, { property: "opacity", className: "sl-generated-style-opacity-0-7" }]);
             const sidebarCheck = sidebarLabel.createEl('input', { attr: { type: 'checkbox' } }) as HTMLInputElement;
             sidebarCheck.checked = sidebarSet.has(cat.id);
             sidebarLabel.createSpan({ text: 'Inspector' });
@@ -2228,14 +2215,7 @@ export class CodexView extends ItemView {
 
                 // Sidebar toggle
                 const sidebarLabel = row.createEl('label', { cls: 'codex-sidebar-toggle' });
-                sidebarLabel.setCssStyles({
-                    marginLeft: 'auto',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    fontSize: '11px',
-                    opacity: '0.7',
-                });
+                applyStaticStyleClasses(sidebarLabel, [{ property: "margin-left", className: "sl-generated-style-margin-left-auto" }, { property: "display", className: "sl-generated-style-display-flex" }, { property: "align-items", className: "sl-generated-style-align-items-center" }, { property: "gap", className: "sl-generated-style-gap-4px" }, { property: "font-size", className: "sl-generated-style-font-size-11px" }, { property: "opacity", className: "sl-generated-style-opacity-0-7" }]);
                 const sidebarCheck = sidebarLabel.createEl('input', { attr: { type: 'checkbox' } }) as HTMLInputElement;
                 sidebarCheck.checked = sidebarSet.has(cc.id);
                 sidebarLabel.createSpan({ text: 'Inspector' });
@@ -2568,10 +2548,10 @@ export class CodexView extends ItemView {
     private scheduleSave(draft: CodexEntry): void {
         this._pendingDraft = draft;
         if (this._saveTimer) window.clearTimeout(this._saveTimer);
-        this._saveTimer = window.setTimeout(async () => {
+        this._saveTimer = window.setTimeout( () => runAsyncCallback(async () => {
             this._saveTimer = null;
             await this.executeSave(draft);
-        }, CodexView.SAVE_DEBOUNCE_MS);
+        }), CodexView.SAVE_DEBOUNCE_MS);
     }
 
     private async executeSave(draft: CodexEntry): Promise<void> {
@@ -2624,10 +2604,7 @@ export class CodexView extends ItemView {
         const winHeight = Math.round((winWidth * 3) / 4) + 36 + 28;
 
         const win = activeDocument.body.createDiv('gallery-lightbox-window');
-        win.setCssStyles({
-            width: `${winWidth}px`,
-            height: `${winHeight}px`,
-        });
+        applyStaticStyleClasses(win, [], { width: `${winWidth}px`, height: `${winHeight}px` });
 
         const titlebar = win.createDiv('gallery-lightbox-titlebar');
         const titleText = titlebar.createSpan({ cls: 'gallery-lightbox-title' });
@@ -2667,14 +2644,14 @@ export class CodexView extends ItemView {
             imgContainer.empty();
             if (src) {
                 const img = imgContainer.createEl('img', { attr: { src, alt: entry.caption || 'Gallery image' } });
-                img.setCssStyles({ transformOrigin: 'center center' });
+                applyStaticStyleClasses(img, [{ property: "transform-origin", className: "sl-generated-style-transform-origin-center-center" }]);
                 const z = getZoom();
-                if (z !== 1) img.setCssStyles({ transform: `scale(${z})` });
+                if (z !== 1) applyStaticStyleClasses(img, [], { transform: `scale(${z})` });
             }
             captionEl.textContent = entry.caption || '';
-            captionEl.setCssStyles({ display: entry.caption ? '' : 'none' });
-            prevBtn.setCssStyles({ display: gallery.length > 1 ? '' : 'none' });
-            nextBtn.setCssStyles({ display: gallery.length > 1 ? '' : 'none' });
+            applyStaticStyleClasses(captionEl, [], { display: entry.caption ? '' : 'none' });
+            applyStaticStyleClasses(prevBtn, [], { display: gallery.length > 1 ? '' : 'none' });
+            applyStaticStyleClasses(nextBtn, [], { display: gallery.length > 1 ? '' : 'none' });
         };
         renderContent();
 
@@ -2684,7 +2661,7 @@ export class CodexView extends ItemView {
             const newZoom = Math.max(0.5, Math.min(5, getZoom() + delta));
             setZoom(newZoom);
             const img = imgContainer.querySelector('img');
-            if (img) img.setCssStyles({ transform: `scale(${newZoom})` });
+            if (img) applyStaticStyleClasses(img, [], { transform: `scale(${newZoom})` });
         }, { passive: false });
 
         let pinchStartDist = 0;
@@ -2707,7 +2684,7 @@ export class CodexView extends ItemView {
                 const newZoom = Math.max(0.5, Math.min(5, pinchStartZoom * scale));
                 setZoom(newZoom);
                 const img = imgContainer.querySelector('img');
-                if (img) img.setCssStyles({ transform: `scale(${newZoom})` });
+                if (img) applyStaticStyleClasses(img, [], { transform: `scale(${newZoom})` });
             }
         }, { passive: false });
 
@@ -2720,20 +2697,13 @@ export class CodexView extends ItemView {
             const rect = win.getBoundingClientRect();
             dragOffsetX = e.clientX - rect.left;
             dragOffsetY = e.clientY - rect.top;
-            win.setCssStyles({
-                left: `${rect.left}px`,
-                top: `${rect.top}px`,
-                transform: 'none',
-            });
+            applyStaticStyleClasses(win, [{ property: "transform", className: "sl-generated-style-transform-none" }], { left: `${rect.left}px`, top: `${rect.top}px` });
             titlebar.setPointerCapture(e.pointerId);
             e.preventDefault();
         });
         titlebar.addEventListener('pointermove', (e: PointerEvent) => {
             if (!isDragging) return;
-            win.setCssStyles({
-                left: `${e.clientX - dragOffsetX}px`,
-                top: `${e.clientY - dragOffsetY}px`,
-            });
+            applyStaticStyleClasses(win, [], { left: `${e.clientX - dragOffsetX}px`, top: `${e.clientY - dragOffsetY}px` });
         });
         titlebar.addEventListener('pointerup', () => { isDragging = false; });
         titlebar.addEventListener('lostpointercapture', () => { isDragging = false; });
@@ -2757,10 +2727,7 @@ export class CodexView extends ItemView {
             if (!isResizing) return;
             const newW = Math.max(200, startW + (e.clientX - resizeStartX));
             const newH = Math.max(150, startH + (e.clientY - resizeStartY));
-            win.setCssStyles({
-                width: `${newW}px`,
-                height: `${newH}px`,
-            });
+            applyStaticStyleClasses(win, [], { width: `${newW}px`, height: `${newH}px` });
         });
         resizeHandle.addEventListener('pointerup', () => { isResizing = false; });
         resizeHandle.addEventListener('lostpointercapture', () => { isResizing = false; });
@@ -2828,4 +2795,4 @@ class AddCustomFieldModal extends Modal {
     }
 }
 
-/* eslint-enable @typescript-eslint/no-floating-promises, @typescript-eslint/no-misused-promises, @typescript-eslint/no-unnecessary-type-assertion -- end of file-wide suppression block opened at line 1 */
+/* eslint-enable @typescript-eslint/no-floating-promises, @typescript-eslint/no-unnecessary-type-assertion -- end of file-wide suppression block opened at line 1 */

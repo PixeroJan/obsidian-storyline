@@ -9,6 +9,7 @@ import type SceneCardsPlugin from '../main';
 import { App, Notice, TFile, TFolder, normalizePath, parseYaml, stringifyYaml } from 'obsidian';
 import { BeatSheetTemplate, FilterPreset, Scene, SceneFilter, SceneStatus, SortConfig, getStatusOrder } from '../models/Scene';
 import { getVaultMarkdownFiles } from '../utils/vault';
+import { normalizeVolumes } from '../utils/volumes';
 
 /**
  * Normalize a frontmatter `acts` / `chapters` value into a clean sorted
@@ -530,11 +531,11 @@ export class SceneManager implements ISceneStore {
             for (const vf of viewFiles) {
                 const vfPath = normalizePath(`${systemFolder}/${vf}`);
                 const contents = JSON.stringify({}, null, 2);
-                const existing = this.app.vault.getAbstractFileByPath(vfPath) as TFile | null;
+                const existing = this.app.vault.getAbstractFileByPath(vfPath);
                 if (!existing) {
                     await this.app.vault.create(vfPath, contents);
                     createdFiles.push(vfPath);
-                } else {
+                } else if (existing instanceof TFile) {
                     try {
                         await this.app.vault.modify(existing, contents);
                         updatedFiles.push(vfPath);
@@ -553,6 +554,8 @@ export class SceneManager implements ISceneStore {
                 locale: projectLocale,
                 ...folders,
                 definedActs: [],
+                volumes: [],
+                volumeIdSeq: 0,
                 definedChapters: [],
                 actLabels: {},
                 chapterLabels: {},
@@ -825,6 +828,7 @@ export class SceneManager implements ISceneStore {
         try {
             const fm = parseYaml(fmMatch[1]);
             if (fm?.type !== 'storyline') return null;
+            const normalizedVolumes = normalizeVolumes(fm.volumes, fm.volumeIdSeq);
 
             // Derive basename from file path (strip directory + extension)
             const basename = filePath.split('/').pop()?.replace(/\.md$/i, '') ?? filePath;
@@ -837,6 +841,11 @@ export class SceneManager implements ISceneStore {
                 filePath,
                 title,
                 created: fm.created || '',
+                wordGoal: Number.isSafeInteger(Number(fm.wordGoal)) && Number(fm.wordGoal) > 0
+                    ? Number(fm.wordGoal)
+                    : undefined,
+                volumes: normalizedVolumes.volumes,
+                volumeIdSeq: normalizedVolumes.volumeIdSeq,
                 description: content.slice(fmMatch[0].length).trim(),
                 // Issue: multi-language support — accept both `language:` (preferred)
                 // and `storyline-locale:` (community PR #90 spelling) for forward/back compat.
@@ -1862,7 +1871,7 @@ export class SceneManager implements ISceneStore {
         let count = 0;
         for (const scene of this.scenes.values()) {
             if (scene.tags && scene.tags.includes(oldTag)) {
-                const newTags = scene.tags.map(t => t === oldTag ? newTag : t);
+                const newTags = Array.from(new Set(scene.tags.map(t => t === oldTag ? newTag : t)));
                 await this.updateScene(scene.filePath, { tags: newTags });
                 count++;
             }
@@ -2710,6 +2719,11 @@ export class SceneManager implements ISceneStore {
         existingFm.type = 'storyline';
         existingFm.title = project.title;
         existingFm.created = project.created;
+        if (typeof project.wordGoal === 'number' && Number.isSafeInteger(project.wordGoal) && project.wordGoal > 0) {
+            existingFm.wordGoal = project.wordGoal;
+        } else {
+            delete existingFm.wordGoal;
+        }
 
         if (project.bookId) {
             existingFm.bookId = project.bookId;
@@ -2741,6 +2755,21 @@ export class SceneManager implements ISceneStore {
         }
 
         // Act labels (beat names)
+                const normalizedVolumes = normalizeVolumes(project.volumes, project.volumeIdSeq);
+                project.volumes = normalizedVolumes.volumes;
+                project.volumeIdSeq = normalizedVolumes.volumeIdSeq;
+                if (project.volumes.length > 0) {
+                    existingFm.volumes = project.volumes;
+                } else {
+                    delete existingFm.volumes;
+                }
+                if (project.volumeIdSeq > 0) {
+                    existingFm.volumeIdSeq = project.volumeIdSeq;
+                } else {
+                    delete existingFm.volumeIdSeq;
+                }
+
+                // Act labels (beat names)
         if (Object.keys(project.actLabels).length > 0) {
             existingFm.actLabels = project.actLabels;
         } else {

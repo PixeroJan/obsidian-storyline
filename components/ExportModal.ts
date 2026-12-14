@@ -1,8 +1,9 @@
-/* eslint-disable @typescript-eslint/no-misused-promises -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
+ 
 import { Modal, Setting, Notice, DropdownComponent, ToggleComponent } from 'obsidian';
 import { ExportService, ExportFormat, ExportRange, ExportScope } from '../services/ExportService';
 import { CodexExportService, type CodexExportSelection } from '../services/CodexExportService';
 import type SceneCardsPlugin from '../main';
+import { runAsyncCallback } from '../utils/asyncCallback';
 
 type ExportContent = ExportScope | 'scenes' | 'chapters' | 'codex';
 
@@ -25,6 +26,7 @@ export class ExportModal extends Modal {
     private numberScenesOnExport = false;
     private includeCorkboardNotes = false;
     private includeInactiveScenes = false;
+    private includeArcPoints = true;
     private sceneSeparatorType: 'blank' | 'asterisks' | 'custom' = 'blank';
     private sceneSeparatorCustom = '';
 
@@ -196,6 +198,14 @@ export class ExportModal extends Modal {
                     t.onChange(v => { this.includeInactiveScenes = v; });
                 });
 
+            new Setting(manuscriptOptions)
+                .setName('Include arc points')
+                .setDesc('Include planning scenes marked as arc points. On by default.')
+                .addToggle(t => {
+                    t.setValue(this.includeArcPoints);
+                    t.onChange(v => { this.includeArcPoints = v; });
+                });
+
             if (this.exportScope !== 'manuscript') return;
 
             let titlesToggle: ToggleComponent | undefined;
@@ -275,7 +285,7 @@ export class ExportModal extends Modal {
 
         const exportBtn = actions.createEl('button', { text: 'Export', cls: 'mod-cta' });
         exportBtn.setAttr('type', 'button');
-        exportBtn.addEventListener('click', async () => {
+        exportBtn.addEventListener('click', () => runAsyncCallback(async () => {
             const exportRange = this.exportContent !== 'codex' && (this.exportContent === 'scenes' || this.exportContent === 'chapters')
                 ? this.parseExportRange(this.exportRangeText)
                 : undefined;
@@ -299,6 +309,7 @@ export class ExportModal extends Modal {
                         numberScenesOnExport: this.numberScenesOnExport,
                         includeCorkboardNotes: this.includeCorkboardNotes,
                         includeInactiveScenes: this.includeInactiveScenes,
+                        includeArcPoints: this.includeArcPoints,
                     });
                     this.exportService.setSeparatorSettings(
                         this.sceneSeparatorType,
@@ -313,7 +324,7 @@ export class ExportModal extends Modal {
                 exportBtn.disabled = false;
                 exportBtn.textContent = 'Export';
             }
-        });
+        }));
 
         const cancelBtn = actions.createEl('button', { text: 'Cancel' });
         cancelBtn.setAttr('type', 'button');
@@ -351,4 +362,4 @@ export class ExportModal extends Modal {
         };
     }
 }
-/* eslint-enable @typescript-eslint/no-misused-promises -- end of file-wide suppression block opened at line 1 */
+ 

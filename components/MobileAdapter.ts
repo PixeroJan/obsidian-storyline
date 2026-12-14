@@ -30,6 +30,7 @@ export const isPhone: boolean = isMobile && !isTablet;
 import {
     PLOTGRID_VIEW_TYPE,
 } from '../constants';
+import { removeInlineStyleProperty, applyStaticStyleClasses } from '../utils/staticStyles';
 
 /**
  * View types that should be hidden on mobile devices.
@@ -124,11 +125,11 @@ export function enableTouchDrag(
             longPressTimer = null;
         }
         card.removeClass('touch-dragging');
-        card.style.removeProperty('touch-action');
+        removeInlineStyleProperty(card, 'touch-action');
         // Re-enable scrolling on all locked ancestors
         for (const sp of scrollParents) {
-            sp.style.removeProperty('overflow-y');
-            sp.style.removeProperty('touch-action');
+            removeInlineStyleProperty(sp, 'overflow-y');
+            removeInlineStyleProperty(sp, 'touch-action');
         }
         scrollParents = [];
         // Remove all drop indicators
@@ -149,28 +150,16 @@ export function enableTouchDrag(
             card.addClass('touch-dragging');
 
             // Disable scrolling on the card and all scroll ancestors
-            card.setCssStyles({ touchAction: 'none' });
+            applyStaticStyleClasses(card, [{ property: "touch-action", className: "sl-generated-style-touch-action-none" }]);
             scrollParents = getScrollParents(card);
             for (const sp of scrollParents) {
-                sp.setCssStyles({
-                    overflowY: 'hidden',
-                    touchAction: 'none',
-                });
+                applyStaticStyleClasses(sp, [{ property: "overflow-y", className: "sl-generated-style-overflow-y-hidden" }, { property: "touch-action", className: "sl-generated-style-touch-action-none" }]);
             }
 
             // Create ghost element
             ghost = card.cloneNode(true) as HTMLElement;
             ghost.addClass('sl-touch-ghost');
-            ghost.setCssStyles({
-                position: 'fixed',
-                zIndex: '10000',
-                pointerEvents: 'none',
-                opacity: '0.85',
-                width: card.offsetWidth + 'px',
-                transform: 'scale(1.05)',
-                left: (startX - card.offsetWidth / 2) + 'px',
-                top: (startY - 20) + 'px',
-            });
+            applyStaticStyleClasses(ghost, [{ property: "position", className: "sl-generated-style-position-fixed" }, { property: "z-index", className: "sl-generated-style-z-index-10000" }, { property: "pointer-events", className: "sl-generated-style-pointer-events-none" }, { property: "opacity", className: "sl-generated-style-opacity-0-85" }, { property: "transform", className: "sl-generated-style-transform-scale-1-05" }], { width: card.offsetWidth + 'px', left: (startX - card.offsetWidth / 2) + 'px', top: (startY - 20) + 'px' });
             activeDocument.body.appendChild(ghost);
 
             // Haptic feedback on supported devices
@@ -200,16 +189,13 @@ export function enableTouchDrag(
 
         // Move ghost
         if (ghost) {
-            ghost.setCssStyles({
-                left: (touch.clientX - card.offsetWidth / 2) + 'px',
-                top: (touch.clientY - 20) + 'px',
-            });
+            applyStaticStyleClasses(ghost, [], { left: (touch.clientX - card.offsetWidth / 2) + 'px', top: (touch.clientY - 20) + 'px' });
         }
 
         // Find the card under the touch point
-        if (ghost) ghost.setCssStyles({ display: 'none' });
+        if (ghost) applyStaticStyleClasses(ghost, [{ property: "display", className: "sl-generated-style-display-none" }]);
         const target = activeDocument.elementFromPoint(touch.clientX, touch.clientY);
-        if (ghost) ghost.setCssStyles({ display: '' });
+        if (ghost) applyStaticStyleClasses(ghost, [], { display: '' });
 
         // Clear previous indicators
         activeDocument.querySelectorAll('.drop-above, .drop-below').forEach(el => {
@@ -238,9 +224,9 @@ export function enableTouchDrag(
         const touch = e.changedTouches[0];
 
         // Find drop target
-        if (ghost) ghost.setCssStyles({ display: 'none' });
+        if (ghost) applyStaticStyleClasses(ghost, [{ property: "display", className: "sl-generated-style-display-none" }]);
         const target = activeDocument.elementFromPoint(touch.clientX, touch.clientY);
-        if (ghost) ghost.setCssStyles({ display: '' });
+        if (ghost) applyStaticStyleClasses(ghost, [], { display: '' });
 
         const targetCard = target?.closest('.scene-card') as HTMLElement | null;
         if (targetCard && targetCard !== card) {

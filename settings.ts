@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-floating-promises, @typescript-eslint/no-misused-promises, @typescript-eslint/no-unnecessary-type-assertion -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
+/* eslint-disable @typescript-eslint/no-floating-promises, @typescript-eslint/no-unnecessary-type-assertion -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
 import type SceneCardsPlugin from './main';
 import { SLDocxSettings, SL_DEFAULT_DOCX_SETTINGS } from './services/DocxConverter';
 import { SLPdfSettings, SL_DEFAULT_PDF_SETTINGS } from './services/PdfConverter';
@@ -9,6 +9,8 @@ import type { CharacterRelationCategory } from './models/Character';
 import { App, Modal, Notice, PluginSettingTab, Setting, SettingGroup, TFolder, TextAreaComponent, AbstractInputSuggest, type DropdownComponent } from 'obsidian';
 import * as obsidian from 'obsidian';
 import { QUOTE_STYLE_OPTIONS, SUPPORTED_STORYLINE_LOCALES, normalizeStoryLineLocale, type QuoteStyle } from './utils/locale';
+import { runAsyncCallback } from './utils/asyncCallback';
+import { applyStaticStyleClasses } from './utils/staticStyles';
 
 export interface CodexVisualGroup {
     id: string;
@@ -29,6 +31,8 @@ export type ColorScheme =
     | 'sunset' | 'arctic' | 'vintage' | 'neon'
     // Manual
     | 'custom';
+
+export type PlotlineColorView = 'plotgrid' | 'timeline' | 'inspector' | 'filters' | 'navigator';
 
 export const COLOR_SCHEME_LABELS: Record<ColorScheme, string> = {
     // Catppuccin
@@ -624,6 +628,7 @@ export interface SceneCardsSettings {
     lastStorylineShowTagPills: boolean;
     /** Remembered Timeline order from last session */
     timelineOrder: 'reading' | 'chronological';
+    timelineArcFilter: 'all' | 'scenes' | 'arcPoints';
     /** Remembered Timeline swimlane mode from last session */
     timelineSwimlaneMode: boolean;
     /** Remembered Timeline swimlane group-by from last session */
@@ -646,6 +651,8 @@ export interface SceneCardsSettings {
     showWordCounts: boolean;
     /** Exclude Arc Point scenes from aggregate word counts and stats */
     excludeArcAnchorFromWordcount: boolean;
+    /** Exclude Arc Point scenes from Statistics plot warnings */
+    excludeArcPointsFromWarnings: boolean;
     showSceneNumberOnCards: boolean;
     compactCardView: boolean;
     /** What text to show beneath a scene card title: nothing, the synopsis field, or the first lines of the draft body. */
@@ -679,6 +686,8 @@ export interface SceneCardsSettings {
 
     // Tag / plotline color assignments (custom overrides)
     tagColors: Record<string, string>;
+    /** Views that inherit plotline colors; absent entries preserve existing view appearance. */
+    plotlineColorViews: Partial<Record<PlotlineColorView, boolean>>;
 
     // Plotline descriptions/notes keyed by plotline tag (issue #238 feedback)
     plotlineDescriptions: Record<string, string>;
@@ -1014,6 +1023,7 @@ export const DEFAULT_SETTINGS: SceneCardsSettings = {
     lastStorylineArcFilter: 'all',
     lastStorylineShowTagPills: true,
     timelineOrder: 'reading',
+    timelineArcFilter: 'all',
     timelineSwimlaneMode: false,
     timelineSwimlaneGroupBy: 'pov',
     researchActiveTag: null,
@@ -1028,6 +1038,7 @@ export const DEFAULT_SETTINGS: SceneCardsSettings = {
     colorCoding: 'status',
     showWordCounts: true,
     excludeArcAnchorFromWordcount: true,
+    excludeArcPointsFromWarnings: true,
     showSceneNumberOnCards: true,
     compactCardView: false,
     cardPreviewSource: 'none',
@@ -1052,6 +1063,7 @@ export const DEFAULT_SETTINGS: SceneCardsSettings = {
     colorScheme: 'mocha' as ColorScheme,
 
     tagColors: {},
+    plotlineColorViews: { navigator: true },
 
     plotlineDescriptions: {},
 
@@ -1343,7 +1355,7 @@ export class SceneCardsSettingTab extends PluginSettingTab {
             const picker = row.controlEl.createEl('input', { type: 'color' });
             picker.value = this.plugin.settings.statusColors?.[status] || BUILTIN_STATUS_DEFAULT_COLORS[status];
             statusColorInputs.set(status, picker);
-            picker.addEventListener('change', async () => {
+            picker.addEventListener('change',  () => runAsyncCallback(async () => {
                 if (!this.plugin.settings.statusColors) this.plugin.settings.statusColors = {};
                 if (picker.value.toUpperCase() === BUILTIN_STATUS_DEFAULT_COLORS[status]) {
                     delete this.plugin.settings.statusColors[status];
@@ -1353,7 +1365,7 @@ export class SceneCardsSettingTab extends PluginSettingTab {
                 registerBuiltinStatusColors(this.plugin.settings.statusColors);
                 await this.plugin.saveSettings();
                 this.plugin.refreshOpenViews();
-            });
+            }));
         }
         new Setting(sceneBody)
             .setName('Reset built-in status colors')
@@ -1384,55 +1396,45 @@ export class SceneCardsSettingTab extends PluginSettingTab {
             for (let i = 0; i < defs.length; i++) {
                 const def = defs[i];
                 const row = customStatusList.createDiv('sl-custom-status-row');
-                row.setCssStyles({
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    marginBottom: '4px',
-                });
+                applyStaticStyleClasses(row, [{ property: "display", className: "sl-generated-style-display-flex" }, { property: "align-items", className: "sl-generated-style-align-items-center" }, { property: "gap", className: "sl-generated-style-gap-8px" }, { property: "margin-bottom", className: "sl-generated-style-margin-bottom-4px" }]);
 
                 const colorSwatch = row.createEl('input', { type: 'color' });
                 colorSwatch.value = def.color;
-                colorSwatch.setCssStyles({
-                    width: '32px',
-                    height: '28px',
-                    border: 'none',
-                    cursor: 'pointer',
-                });
-                colorSwatch.addEventListener('change', async () => {
+                applyStaticStyleClasses(colorSwatch, [{ property: "width", className: "sl-generated-style-width-32px" }, { property: "height", className: "sl-generated-style-height-28px" }, { property: "border", className: "sl-generated-style-border-none" }, { property: "cursor", className: "sl-generated-style-cursor-pointer" }]);
+                colorSwatch.addEventListener('change',  () => runAsyncCallback(async () => {
                     def.color = colorSwatch.value;
                     registerCustomStatuses(this.plugin.settings.customStatuses);
                     await this.plugin.saveSettings();
-                });
+                }));
 
                 const labelInput = row.createEl('input', { type: 'text', value: def.label });
                 labelInput.placeholder = 'Label';
-                labelInput.setCssStyles({ flex: '1' });
-                labelInput.addEventListener('change', async () => {
+                applyStaticStyleClasses(labelInput, [{ property: "flex", className: "sl-generated-style-flex-1" }]);
+                labelInput.addEventListener('change',  () => runAsyncCallback(async () => {
                     def.label = labelInput.value.trim() || def.id;
                     registerCustomStatuses(this.plugin.settings.customStatuses);
                     await this.plugin.saveSettings();
-                });
+                }));
 
                 const writtenLabel = row.createEl('label');
-                writtenLabel.setCssStyles({ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px', whiteSpace: 'nowrap' });
+                applyStaticStyleClasses(writtenLabel, [{ property: "display", className: "sl-generated-style-display-flex" }, { property: "align-items", className: "sl-generated-style-align-items-center" }, { property: "gap", className: "sl-generated-style-gap-4px" }, { property: "font-size", className: "sl-generated-style-font-size-12px" }, { property: "white-space", className: "sl-generated-style-white-space-nowrap" }]);
                 const writtenCheckbox = writtenLabel.createEl('input', { type: 'checkbox' });
                 writtenCheckbox.checked = def.countsAsWritten === true;
                 writtenLabel.createSpan({ text: 'Counts as written' });
-                writtenCheckbox.addEventListener('change', async () => {
+                writtenCheckbox.addEventListener('change',  () => runAsyncCallback(async () => {
                     def.countsAsWritten = writtenCheckbox.checked;
                     registerCustomStatuses(this.plugin.settings.customStatuses);
                     await this.plugin.saveSettings();
                     this.plugin.refreshOpenViews();
-                });
+                }));
 
                 const removeBtn = row.createEl('button', { text: '×', cls: 'clickable-icon' });
-                removeBtn.addEventListener('click', async () => {
+                removeBtn.addEventListener('click',  () => runAsyncCallback(async () => {
                     defs.splice(i, 1);
                     registerCustomStatuses(this.plugin.settings.customStatuses);
                     await this.plugin.saveSettings();
                     renderCustomStatusList();
-                });
+                }));
             }
         };
         renderCustomStatusList();
@@ -1567,6 +1569,17 @@ export class SceneCardsSettingTab extends PluginSettingTab {
                 }));
 
         new Setting(displayBody)
+            .setName('Exclude arc points from plot warnings')
+            .setDesc('When enabled, arc point scenes are omitted from statistics plot warnings. This does not affect word counts or exports.')
+            .addToggle(toggle => toggle
+                .setValue(this.plugin.settings.excludeArcPointsFromWarnings ?? true)
+                .onChange(async (value) => {
+                    this.plugin.settings.excludeArcPointsFromWarnings = value;
+                    await this.plugin.saveSettings();
+                    this.plugin.refreshOpenViews();
+                }));
+
+        new Setting(displayBody)
             .setName('Show scene number on cards')
             .setDesc('Display the sequence number badge in the card header')
             .addToggle(toggle => toggle
@@ -1615,7 +1628,7 @@ export class SceneCardsSettingTab extends PluginSettingTab {
         const imageDetails = displayBody.createEl('details', { cls: 'story-line-color-section' });
         imageDetails.createEl('summary', { text: 'Image & frame sizes' });
         const imageBody = imageDetails.createDiv();
-        imageBody.setCssStyles({ padding: '8px 0' });
+        applyStaticStyleClasses(imageBody, [{ property: "padding", className: "sl-generated-style-padding-8px-0" }]);
 
         const numberSetting = (
             parent: HTMLElement,
@@ -1719,7 +1732,7 @@ export class SceneCardsSettingTab extends PluginSettingTab {
             cls: 'setting-item-description',
             text: 'Add your own location types (e.g. Planet, star system, galaxy, dimension) — they appear in the type dropdown alongside the built-in options.',
         });
-        locTypesDesc.setCssStyles({ marginBottom: '8px' });
+        applyStaticStyleClasses(locTypesDesc, [{ property: "margin-bottom", className: "sl-generated-style-margin-bottom-8px" }]);
 
         const renderCustomTypes = () => {
             // Remove any previously rendered list (when re-rendering after add/remove)
@@ -1861,7 +1874,7 @@ export class SceneCardsSettingTab extends PluginSettingTab {
 
         new Setting(writingBody)
             .setName('Sort suggestions by frequency')
-            .setDesc('When on, character and location suggestions in the scene inspector are sorted by how often they appear across scenes (most used first), then alphabetically. Off = alphabetical only. (issue #238 feedback.)')
+            .setDesc('When on, character and location suggestions in the scene inspector are sorted by how often they appear across scenes (most used first), then alphabetically. Off = alphabetical only. (Issue #238 feedback.)')
             .addToggle(toggle => toggle
                 .setValue(this.plugin.settings.sortByFrequency === true)
                 .onChange(async (value) => {
@@ -2115,18 +2128,15 @@ export class SceneCardsSettingTab extends PluginSettingTab {
                     });
                 ta.inputEl.placeholder = defaultSceneFmPlaceholder;
                 ta.inputEl.rows = 4;
-                ta.inputEl.setCssStyles({
-                    width: '100%',
-                    fontFamily: 'var(--font-monospace)',
-                });
+                applyStaticStyleClasses(ta.inputEl, [{ property: "width", className: "sl-generated-style-width-100" }, { property: "font-family", className: "sl-generated-style-font-family-var-font-monospace" }]);
             });
 
         // ── Issue #238 feedback — Default PoV character ──
         const povSetting = new Setting(writingBody)
             .setName('Default PoV character')
-            .setDesc('Auto-assign this character as the PoV of every newly-created scene. Useful for single-pov stories so you don\'t have to pick it each time. Leave blank to choose manually. (issue #238 feedback.)')
+            .setDesc('Auto-assign this character as the PoV of every newly-created scene. Useful for single-POV stories so you don\'t have to pick it each time. Leave blank to choose manually. (Issue #238 feedback.)')
         const povSelect = povSetting.controlEl.createEl('select');
-        povSelect.setCssStyles({ width: '200px' });
+        applyStaticStyleClasses(povSelect, [{ property: "width", className: "sl-generated-style-width-200px" }]);
         const noneOpt = povSelect.createEl('option', { value: '' });
         noneOpt.text = '— None (pick manually) —';
         const characters = this.plugin.characterManager?.getAllCharacters() ?? [];
@@ -2136,10 +2146,10 @@ export class SceneCardsSettingTab extends PluginSettingTab {
             opt.text = c.name;
         }
         povSelect.value = this.plugin.settings.defaultPovCharacter || '';
-        povSelect.addEventListener('change', async () => {
+        povSelect.addEventListener('change',  () => runAsyncCallback(async () => {
             this.plugin.settings.defaultPovCharacter = povSelect.value;
             await this.plugin.saveSettings();
-        });
+        }));
 
         new Setting(displayBody)
             .setName('Statistics view')
@@ -2157,10 +2167,10 @@ export class SceneCardsSettingTab extends PluginSettingTab {
         const focusDetails = displayBody.createEl('details', { cls: 'story-line-color-section' });
         focusDetails.createEl('summary', { text: 'Focus mode settings' });
         const focusBody = focusDetails.createDiv();
-        focusBody.setCssStyles({ padding: '12px 16px' });
+        applyStaticStyleClasses(focusBody, [{ property: "padding", className: "sl-generated-style-padding-12px-16px" }]);
 
         const focusDesc = focusBody.createDiv({ cls: 'setting-item-description' });
-        focusDesc.setCssStyles({ marginBottom: '16px' });
+        applyStaticStyleClasses(focusDesc, [{ property: "margin-bottom", className: "sl-generated-style-margin-bottom-16px" }]);
         focusDesc.setText('Control how the UI changes when focus mode is enabled in manuscript view.');
 
         new Setting(focusBody)
@@ -2186,18 +2196,10 @@ export class SceneCardsSettingTab extends PluginSettingTab {
             onChange: (v: number) => void,
         ) => {
             const row = parent.createDiv();
-            row.setCssStyles({
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                marginBottom: '6px',
-            });
+            applyStaticStyleClasses(row, [{ property: "display", className: "sl-generated-style-display-flex" }, { property: "align-items", className: "sl-generated-style-align-items-center" }, { property: "gap", className: "sl-generated-style-gap-8px" }, { property: "margin-bottom", className: "sl-generated-style-margin-bottom-6px" }]);
 
             const lbl = row.createSpan();
-            lbl.setCssStyles({
-                fontSize: '12px',
-                minWidth: '90px',
-            });
+            applyStaticStyleClasses(lbl, [{ property: "font-size", className: "sl-generated-style-font-size-12px" }, { property: "min-width", className: "sl-generated-style-min-width-90px" }]);
             lbl.textContent = label;
             lbl.title = desc;
 
@@ -2206,14 +2208,10 @@ export class SceneCardsSettingTab extends PluginSettingTab {
                 attr: { min: String(min), max: String(max), step: String(step) },
             });
             slider.value = String(value);
-            slider.setCssStyles({ flex: '1' });
+            applyStaticStyleClasses(slider, [{ property: "flex", className: "sl-generated-style-flex-1" }]);
 
             const valEl = row.createSpan();
-            valEl.setCssStyles({
-                fontSize: '11px',
-                minWidth: '36px',
-                textAlign: 'right',
-            });
+            applyStaticStyleClasses(valEl, [{ property: "font-size", className: "sl-generated-style-font-size-11px" }, { property: "min-width", className: "sl-generated-style-min-width-36px" }, { property: "text-align", className: "sl-generated-style-text-align-right" }]);
             valEl.textContent = `${value}${unit}`;
 
             let debounceTimer: number | null = null;
@@ -2257,13 +2255,10 @@ export class SceneCardsSettingTab extends PluginSettingTab {
 
         // Reset
         const focusResetRow = focusBody.createDiv();
-        focusResetRow.setCssStyles({ marginTop: '8px' });
+        applyStaticStyleClasses(focusResetRow, [{ property: "margin-top", className: "sl-generated-style-margin-top-8px" }]);
         const focusResetBtn = focusResetRow.createEl('button', { text: 'Reset to defaults' });
-        focusResetBtn.setCssStyles({
-            fontSize: '11px',
-            padding: '2px 10px',
-        });
-        focusResetBtn.addEventListener('click', async () => {
+        applyStaticStyleClasses(focusResetBtn, [{ property: "font-size", className: "sl-generated-style-font-size-11px" }, { property: "padding", className: "sl-generated-style-padding-2px-10px" }]);
+        focusResetBtn.addEventListener('click',  () => runAsyncCallback(async () => {
             this.plugin.settings.focusDarkenAmount = 40;
             this.plugin.settings.focusBlurAmount = 1;
             this.plugin.settings.focusDimText = false;
@@ -2271,13 +2266,13 @@ export class SceneCardsSettingTab extends PluginSettingTab {
             await this.plugin.saveSettings();
             this.plugin.refreshOpenViews();
             this.refreshSettingsView();
-        });
+        }));
 
         // ── Timeline Drag-Scroll Settings (collapsible) ──
         const tlDetails = writingBody.createEl('details', { cls: 'story-line-timeline-scroll-section' });
         tlDetails.createEl('summary', { text: 'Timeline drag-scroll' });
         const tlBody = tlDetails.createDiv();
-        tlBody.setCssStyles({ padding: '8px 0' });
+        applyStaticStyleClasses(tlBody, [{ property: "padding", className: "sl-generated-style-padding-8px-0" }]);
 
         new Setting(tlBody)
             .setName('Scroll speed')
@@ -2310,7 +2305,7 @@ export class SceneCardsSettingTab extends PluginSettingTab {
         colorDetails.createEl('summary', { text: 'Plotline color scheme' });
 
         const colorBody = colorDetails.createDiv();
-        colorBody.setCssStyles({ padding: '8px 0' });
+        applyStaticStyleClasses(colorBody, [{ property: "padding", className: "sl-generated-style-padding-8px-0" }]);
 
         // Per-project colour override toggle
         const projName = this.plugin.sceneManager?.activeProject?.title;
@@ -2362,25 +2357,12 @@ export class SceneCardsSettingTab extends PluginSettingTab {
             for (const group of SCHEME_GROUPS) {
                 if (group.label) {
                     const groupLabel = schemeContainer.createDiv();
-                    groupLabel.setCssStyles({
-                        fontSize: '11px',
-                        fontWeight: '600',
-                        color: 'var(--text-muted)',
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.05em',
-                        marginTop: '10px',
-                        marginBottom: '6px',
-                    });
+                    applyStaticStyleClasses(groupLabel, [{ property: "font-size", className: "sl-generated-style-font-size-11px" }, { property: "font-weight", className: "sl-generated-style-font-weight-600" }, { property: "color", className: "sl-generated-style-color-var-text-muted" }, { property: "text-transform", className: "sl-generated-style-text-transform-uppercase" }, { property: "letter-spacing", className: "sl-generated-style-letter-spacing-0-05em" }, { property: "margin-top", className: "sl-generated-style-margin-top-10px" }, { property: "margin-bottom", className: "sl-generated-style-margin-bottom-6px" }]);
                     groupLabel.textContent = group.label;
                 }
 
                 const schemeRow = schemeContainer.createDiv();
-                schemeRow.setCssStyles({
-                    display: 'flex',
-                    gap: '8px',
-                    flexWrap: 'wrap',
-                    marginBottom: '8px',
-                });
+                applyStaticStyleClasses(schemeRow, [{ property: "display", className: "sl-generated-style-display-flex" }, { property: "gap", className: "sl-generated-style-gap-8px" }, { property: "flex-wrap", className: "sl-generated-style-flex-wrap-wrap" }, { property: "margin-bottom", className: "sl-generated-style-margin-bottom-8px" }]);
 
                 for (const scheme of group.schemes) {
                     const label = COLOR_SCHEME_LABELS[scheme];
@@ -2388,75 +2370,46 @@ export class SceneCardsSettingTab extends PluginSettingTab {
                     const palette = getSchemeColors(scheme);
 
                     const card = schemeRow.createDiv();
-                    card.setCssStyles({
-                        cursor: 'pointer',
-                        padding: '6px 10px',
-                        borderRadius: '8px',
-                    });
-                    card.setCssStyles({ border: scheme === current
+                    applyStaticStyleClasses(card, [{ property: "cursor", className: "sl-generated-style-cursor-pointer" }, { property: "padding", className: "sl-generated-style-padding-6px-10px" }, { property: "border-radius", className: "sl-generated-style-border-radius-8px" }]);
+                    applyStaticStyleClasses(card, [], { border: scheme === current
                         ? '2px solid var(--interactive-accent)'
                         : '2px solid var(--background-modifier-border)' });
-                    card.setCssStyles({ background: scheme === current
+                    applyStaticStyleClasses(card, [], { background: scheme === current
                         ? 'var(--background-modifier-hover)'
                         : 'transparent' });
-                    card.setCssStyles({
-                        minWidth: '100px',
-                        textAlign: 'center',
-                        transition: 'border-color 0.15s',
-                    });
+                    applyStaticStyleClasses(card, [{ property: "min-width", className: "sl-generated-style-min-width-100px" }, { property: "text-align", className: "sl-generated-style-text-align-center" }, { property: "transition", className: "sl-generated-style-transition-border-color-0-15s" }]);
 
                     // Label
                     const nameEl = card.createDiv();
-                    nameEl.setCssStyles({
-                        fontSize: '11px',
-                        fontWeight: '600',
-                        marginBottom: '4px',
-                    });
+                    applyStaticStyleClasses(nameEl, [{ property: "font-size", className: "sl-generated-style-font-size-11px" }, { property: "font-weight", className: "sl-generated-style-font-weight-600" }, { property: "margin-bottom", className: "sl-generated-style-margin-bottom-4px" }]);
                     nameEl.textContent = label;
 
                     // Mood hint
                     const hint = card.createDiv();
-                    hint.setCssStyles({
-                        fontSize: '9px',
-                        color: 'var(--text-faint)',
-                        marginBottom: '4px',
-                    });
+                    applyStaticStyleClasses(hint, [{ property: "font-size", className: "sl-generated-style-font-size-9px" }, { property: "color", className: "sl-generated-style-color-var-text-faint" }, { property: "margin-bottom", className: "sl-generated-style-margin-bottom-4px" }]);
                     hint.textContent = hintText;
 
                     // Swatches
                     if (palette) {
                         const swatchRow = card.createDiv();
-                        swatchRow.setCssStyles({
-                            display: 'flex',
-                            gap: '2px',
-                            justifyContent: 'center',
-                            flexWrap: 'wrap',
-                        });
+                        applyStaticStyleClasses(swatchRow, [{ property: "display", className: "sl-generated-style-display-flex" }, { property: "gap", className: "sl-generated-style-gap-2px" }, { property: "justify-content", className: "sl-generated-style-justify-content-center" }, { property: "flex-wrap", className: "sl-generated-style-flex-wrap-wrap" }]);
                         for (let i = 0; i < Math.min(7, palette.length); i++) {
                             const dot = swatchRow.createDiv();
-                            dot.setCssStyles({
-                                width: '10px',
-                                height: '10px',
-                                borderRadius: '50%',
-                                background: palette[i],
-                            });
+                            applyStaticStyleClasses(dot, [{ property: "width", className: "sl-generated-style-width-10px" }, { property: "height", className: "sl-generated-style-height-10px" }, { property: "border-radius", className: "sl-generated-style-border-radius-50" }], { background: palette[i] });
                         }
                     } else {
                         const iconEl = card.createDiv();
-                        iconEl.setCssStyles({
-                            display: 'flex',
-                            justifyContent: 'center',
-                        });
+                        applyStaticStyleClasses(iconEl, [{ property: "display", className: "sl-generated-style-display-flex" }, { property: "justify-content", className: "sl-generated-style-justify-content-center" }]);
                         obsidian.setIcon(iconEl, 'palette');
-                        iconEl.setCssStyles({ color: 'var(--text-muted)' });
+                        applyStaticStyleClasses(iconEl, [{ property: "color", className: "sl-generated-style-color-var-text-muted" }]);
                     }
 
-                    card.addEventListener('click', async () => {
+                    card.addEventListener('click',  () => runAsyncCallback(async () => {
                         this.plugin.settings.colorScheme = scheme;
                         await this.plugin.saveSettings();
                         renderSchemePicker();
                         this.plugin.refreshOpenViews();
-                    });
+                    }));
                 }
             }
         };
@@ -2467,30 +2420,39 @@ export class SceneCardsSettingTab extends PluginSettingTab {
         const helpText = colorBody.createEl('p', {
             cls: 'setting-item-description',
         });
-        helpText.setCssStyles({ marginTop: '8px' });
+        applyStaticStyleClasses(helpText, [{ property: "margin-top", className: "sl-generated-style-margin-top-8px" }]);
         helpText.textContent = 'Colors are auto-assigned to plotline tags. To override a specific tag color, use the color picker in the plotlines view.';
+
+        const colorViews = colorBody.createEl('details', { cls: 'story-line-color-section' });
+        colorViews.createEl('summary', { text: 'Transfer plotline colors to' });
+        const colorViewOptions: { key: PlotlineColorView; label: string }[] = [
+            { key: 'plotgrid', label: 'Plot Grid' },
+            { key: 'timeline', label: 'Timeline' },
+            { key: 'inspector', label: 'Inspector' },
+            { key: 'filters', label: 'Filters' },
+            { key: 'navigator', label: 'Story Navigator' },
+        ];
+        for (const option of colorViewOptions) {
+            new Setting(colorViews)
+                .setName(option.label)
+                .addToggle(toggle => toggle
+                    .setValue(this.plugin.settings.plotlineColorViews?.[option.key] ?? false)
+                    .onChange(async value => {
+                        this.plugin.settings.plotlineColorViews ??= {};
+                        this.plugin.settings.plotlineColorViews[option.key] = value;
+                        await this.plugin.saveSettings();
+                        this.plugin.refreshOpenViews();
+                    }));
+        }
 
         // ── Plotline HSL sliders ──
         const plotSliderLabel = colorBody.createDiv();
-        plotSliderLabel.setCssStyles({
-            fontSize: '11px',
-            fontWeight: '600',
-            color: 'var(--text-muted)',
-            textTransform: 'uppercase',
-            letterSpacing: '0.05em',
-            marginTop: '12px',
-            marginBottom: '6px',
-        });
+        applyStaticStyleClasses(plotSliderLabel, [{ property: "font-size", className: "sl-generated-style-font-size-11px" }, { property: "font-weight", className: "sl-generated-style-font-weight-600" }, { property: "color", className: "sl-generated-style-color-var-text-muted" }, { property: "text-transform", className: "sl-generated-style-text-transform-uppercase" }, { property: "letter-spacing", className: "sl-generated-style-letter-spacing-0-05em" }, { property: "margin-top", className: "sl-generated-style-margin-top-12px" }, { property: "margin-bottom", className: "sl-generated-style-margin-bottom-6px" }]);
         plotSliderLabel.textContent = 'Global adjustments';
 
         // Preview swatch row
         const plotPreviewRow = colorBody.createDiv();
-        plotPreviewRow.setCssStyles({
-            display: 'flex',
-            gap: '4px',
-            flexWrap: 'wrap',
-            marginBottom: '8px',
-        });
+        applyStaticStyleClasses(plotPreviewRow, [{ property: "display", className: "sl-generated-style-display-flex" }, { property: "gap", className: "sl-generated-style-gap-4px" }, { property: "flex-wrap", className: "sl-generated-style-flex-wrap-wrap" }, { property: "margin-bottom", className: "sl-generated-style-margin-bottom-8px" }]);
 
         const updatePlotPreview = () => {
             plotPreviewRow.empty();
@@ -2501,13 +2463,7 @@ export class SceneCardsSettingTab extends PluginSettingTab {
             for (let ci = 0; ci < Math.min(palette.length, 14); ci++) {
                 const col = hasAdj ? adjustHSL(palette[ci], adj.hue, adj.sat, adj.light) : palette[ci];
                 const dot = plotPreviewRow.createDiv();
-                dot.setCssStyles({
-                    width: '20px',
-                    height: '20px',
-                    borderRadius: '4px',
-                    background: col,
-                    border: '1px solid var(--background-modifier-border)',
-                });
+                applyStaticStyleClasses(dot, [{ property: "width", className: "sl-generated-style-width-20px" }, { property: "height", className: "sl-generated-style-height-20px" }, { property: "border-radius", className: "sl-generated-style-border-radius-4px" }, { property: "border", className: "sl-generated-style-border-1px-solid-var-background-modifier-border" }], { background: col });
             }
         };
         updatePlotPreview();
@@ -2520,18 +2476,10 @@ export class SceneCardsSettingTab extends PluginSettingTab {
             onChange: (v: number) => void,
         ) => {
             const row = colorBody.createDiv();
-            row.setCssStyles({
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                marginBottom: '6px',
-            });
+            applyStaticStyleClasses(row, [{ property: "display", className: "sl-generated-style-display-flex" }, { property: "align-items", className: "sl-generated-style-align-items-center" }, { property: "gap", className: "sl-generated-style-gap-8px" }, { property: "margin-bottom", className: "sl-generated-style-margin-bottom-6px" }]);
 
             const lbl = row.createSpan();
-            lbl.setCssStyles({
-                fontSize: '12px',
-                minWidth: '75px',
-            });
+            applyStaticStyleClasses(lbl, [{ property: "font-size", className: "sl-generated-style-font-size-12px" }, { property: "min-width", className: "sl-generated-style-min-width-75px" }]);
             lbl.textContent = label;
 
             const slider = row.createEl('input', {
@@ -2539,14 +2487,10 @@ export class SceneCardsSettingTab extends PluginSettingTab {
                 attr: { min: String(min), max: String(max), step: '1' },
             });
             slider.value = String(value);
-            slider.setCssStyles({ flex: '1' });
+            applyStaticStyleClasses(slider, [{ property: "flex", className: "sl-generated-style-flex-1" }]);
 
             const valEl = row.createSpan();
-            valEl.setCssStyles({
-                fontSize: '11px',
-                minWidth: '30px',
-                textAlign: 'right',
-            });
+            applyStaticStyleClasses(valEl, [{ property: "font-size", className: "sl-generated-style-font-size-11px" }, { property: "min-width", className: "sl-generated-style-min-width-30px" }, { property: "text-align", className: "sl-generated-style-text-align-right" }]);
             valEl.textContent = String(value);
 
             let debounceTimer: number | null = null;
@@ -2569,71 +2513,49 @@ export class SceneCardsSettingTab extends PluginSettingTab {
         createPlotSlider('Lightness', ps.plotlineLightness, -30, 30, (v) => { ps.plotlineLightness = v; });
 
         const plotResetRow = colorBody.createDiv();
-        plotResetRow.setCssStyles({ marginBottom: '12px' });
+        applyStaticStyleClasses(plotResetRow, [{ property: "margin-bottom", className: "sl-generated-style-margin-bottom-12px" }]);
         const plotResetBtn = plotResetRow.createEl('button', { text: 'Reset adjustments' });
-        plotResetBtn.setCssStyles({
-            fontSize: '11px',
-            padding: '2px 10px',
-        });
-        plotResetBtn.addEventListener('click', async () => {
+        applyStaticStyleClasses(plotResetBtn, [{ property: "font-size", className: "sl-generated-style-font-size-11px" }, { property: "padding", className: "sl-generated-style-padding-2px-10px" }]);
+        plotResetBtn.addEventListener('click',  () => runAsyncCallback(async () => {
             ps.plotlineHue = 0;
             ps.plotlineSaturation = 0;
             ps.plotlineLightness = 0;
             await this.plugin.saveSettings();
             this.plugin.refreshOpenViews();
             this.refreshSettingsView();
-        });
+        }));
 
         // Per-tag overrides summary (compact — only show if there ARE overrides)
         const overrides = Object.entries(this.plugin.settings.tagColors || {});
         if (overrides.length > 0) {
             const overrideSection = colorBody.createDiv();
-            overrideSection.setCssStyles({ marginTop: '10px' });
+            applyStaticStyleClasses(overrideSection, [{ property: "margin-top", className: "sl-generated-style-margin-top-10px" }]);
             const overrideHeader = overrideSection.createDiv();
-            overrideHeader.setCssStyles({
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                marginBottom: '6px',
-            });
+            applyStaticStyleClasses(overrideHeader, [{ property: "display", className: "sl-generated-style-display-flex" }, { property: "align-items", className: "sl-generated-style-align-items-center" }, { property: "gap", className: "sl-generated-style-gap-8px" }, { property: "margin-bottom", className: "sl-generated-style-margin-bottom-6px" }]);
             overrideHeader.createSpan({ text: 'Custom overrides', cls: 'setting-item-name' });
 
             const clearBtn = overrideHeader.createEl('button', { text: 'Clear all' });
-            clearBtn.setCssStyles({
-                fontSize: '11px',
-                padding: '2px 8px',
-            });
-            clearBtn.addEventListener('click', async () => {
+            applyStaticStyleClasses(clearBtn, [{ property: "font-size", className: "sl-generated-style-font-size-11px" }, { property: "padding", className: "sl-generated-style-padding-2px-8px" }]);
+            clearBtn.addEventListener('click',  () => runAsyncCallback(async () => {
                 this.plugin.settings.tagColors = {};
                 await this.plugin.saveSettings();
                 overrideSection.remove();
                 this.plugin.refreshOpenViews();
-            });
+            }));
 
             const chipRow = overrideSection.createDiv();
-            chipRow.setCssStyles({
-                display: 'flex',
-                gap: '4px',
-                flexWrap: 'wrap',
-            });
+            applyStaticStyleClasses(chipRow, [{ property: "display", className: "sl-generated-style-display-flex" }, { property: "gap", className: "sl-generated-style-gap-4px" }, { property: "flex-wrap", className: "sl-generated-style-flex-wrap-wrap" }]);
             for (const [tag, color] of overrides) {
                 const chip = chipRow.createSpan();
-                chip.setCssStyles({
-                    padding: '2px 8px',
-                    borderRadius: '10px',
-                    fontSize: '11px',
-                    background: color,
-                    color: contrastTextColor(color),
-                    cursor: 'pointer',
-                });
+                applyStaticStyleClasses(chip, [{ property: "padding", className: "sl-generated-style-padding-2px-8px" }, { property: "border-radius", className: "sl-generated-style-border-radius-10px" }, { property: "font-size", className: "sl-generated-style-font-size-11px" }, { property: "cursor", className: "sl-generated-style-cursor-pointer" }], { background: color, color: contrastTextColor(color) });
                 chip.textContent = tag;
                 chip.setAttribute('title', `${tag}: ${color} — click to remove`);
-                chip.addEventListener('click', async () => {
+                chip.addEventListener('click',  () => runAsyncCallback(async () => {
                     delete this.plugin.settings.tagColors[tag];
                     await this.plugin.saveSettings();
                     chip.remove();
                     this.plugin.refreshOpenViews();
-                });
+                }));
             }
         }
 
@@ -2641,7 +2563,7 @@ export class SceneCardsSettingTab extends PluginSettingTab {
         const noteColorDetails = colorsBody.createEl('details', { cls: 'story-line-color-section' });
         noteColorDetails.createEl('summary', { text: 'Sticky note colors' });
         const noteColorBody = noteColorDetails.createDiv();
-        noteColorBody.setCssStyles({ padding: '8px 0' });
+        applyStaticStyleClasses(noteColorBody, [{ property: "padding", className: "sl-generated-style-padding-8px-0" }]);
         this.renderStickyNoteSettings(noteColorBody);
 
         const projectBody = createSettingsSection('Projects & series');
@@ -2693,11 +2615,11 @@ export class SceneCardsSettingTab extends PluginSettingTab {
                 .setCta()
                 .onClick(() => {
                     const blank: SceneTemplate = { name: '', description: '', defaultFields: {}, bodyTemplate: '' };
-                    new TemplateEditorModal(this.app, blank, async (tpl) => {
+                    new TemplateEditorModal(this.app, blank,  (tpl) => runAsyncCallback(async () => {
                         this.plugin.settings.sceneTemplates.push(tpl);
                         await this.plugin.saveSettings();
                         this.renderTemplateList(templateListEl);
-                    }).open();
+                    })).open();
                 }));
 
         new Setting(templatesBody).setName('Custom scene fields').setHeading();
@@ -2719,11 +2641,11 @@ export class SceneCardsSettingTab extends PluginSettingTab {
                         this.app,
                         'Scene',
                         null,
-                        async (template) => {
+                         (template) => runAsyncCallback(async () => {
                             template.category = 'scene';
                             await this.plugin.fieldTemplates.add(template);
                             this.renderSceneCustomFieldList(sceneFieldListEl);
-                        },
+                        }),
                         undefined,
                         ['Scene'],
                     );
@@ -2796,17 +2718,14 @@ export class SceneCardsSettingTab extends PluginSettingTab {
         const extraDetails = advancedBody.createEl('details', { cls: 'story-line-color-section' });
         extraDetails.createEl('summary', { text: 'Additional source folders (experimental)' });
         const extraBody = extraDetails.createDiv();
-        extraBody.setCssStyles({ padding: '8px 0' });
+        applyStaticStyleClasses(extraBody, [{ property: "padding", className: "sl-generated-style-padding-8px-0" }]);
 
         const extraWarn = extraBody.createDiv({ cls: 'setting-item-description' });
-        extraWarn.setCssStyles({
-            color: 'var(--text-warning, orange)',
-            marginBottom: '12px',
-        });
-        extraWarn.setText('⚠ experimental — back up your files before linking external folders. Files in linked folders may be modified when you edit entities in StoryLine.');
+        applyStaticStyleClasses(extraWarn, [{ property: "color", className: "sl-generated-style-color-var-text-warning-orange" }, { property: "margin-bottom", className: "sl-generated-style-margin-bottom-12px" }]);
+        extraWarn.setText('⚠ Experimental — back up your files before linking external folders. Files in linked folders may be modified when you edit entities in StoryLine.');
 
         const extraDesc = extraBody.createDiv({ cls: 'setting-item-description' });
-        extraDesc.setCssStyles({ marginBottom: '12px' });
+        applyStaticStyleClasses(extraDesc, [{ property: "margin-bottom", className: "sl-generated-style-margin-bottom-12px" }]);
         extraDesc.setText('Point StoryLine to any folder in your vault. All .md files inside will be scanned and automatically sorted by their frontmatter type: field.');
 
         // Render the current list of folders
@@ -2816,26 +2735,14 @@ export class SceneCardsSettingTab extends PluginSettingTab {
             const folders = this.plugin.settings.extraFolders || [];
             for (let i = 0; i < folders.length; i++) {
                 const row = listContainer.createDiv();
-                row.setCssStyles({
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    marginBottom: '4px',
-                });
+                applyStaticStyleClasses(row, [{ property: "display", className: "sl-generated-style-display-flex" }, { property: "align-items", className: "sl-generated-style-align-items-center" }, { property: "gap", className: "sl-generated-style-gap-6px" }, { property: "margin-bottom", className: "sl-generated-style-margin-bottom-4px" }]);
 
                 const label = row.createSpan({ text: folders[i] });
-                label.setCssStyles({
-                    flex: '1',
-                    fontFamily: 'var(--font-monospace)',
-                    fontSize: '12px',
-                });
+                applyStaticStyleClasses(label, [{ property: "flex", className: "sl-generated-style-flex-1" }, { property: "font-family", className: "sl-generated-style-font-family-var-font-monospace" }, { property: "font-size", className: "sl-generated-style-font-size-12px" }]);
 
                 const removeBtn = row.createEl('button', { text: '×', cls: 'clickable-icon' });
-                removeBtn.setCssStyles({
-                    color: 'var(--text-error)',
-                    fontSize: '16px',
-                });
-                removeBtn.addEventListener('click', async () => {
+                applyStaticStyleClasses(removeBtn, [{ property: "color", className: "sl-generated-style-color-var-text-error" }, { property: "font-size", className: "sl-generated-style-font-size-16px" }]);
+                removeBtn.addEventListener('click',  () => runAsyncCallback(async () => {
                     this.plugin.settings.extraFolders.splice(i, 1);
                     await this.plugin.saveSettings();
                     // Refresh views so entries from the removed folder clear.
@@ -2845,30 +2752,25 @@ export class SceneCardsSettingTab extends PluginSettingTab {
                         // best-effort
                     }
                     renderFolderList();
-                });
+                }));
             }
         };
         renderFolderList();
 
         // Add-folder row with folder suggest
         const addRow = extraBody.createDiv();
-        addRow.setCssStyles({
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            marginTop: '8px',
-        });
+        applyStaticStyleClasses(addRow, [{ property: "display", className: "sl-generated-style-display-flex" }, { property: "align-items", className: "sl-generated-style-align-items-center" }, { property: "gap", className: "sl-generated-style-gap-6px" }, { property: "margin-top", className: "sl-generated-style-margin-top-8px" }]);
 
         const folderInput = addRow.createEl('input', { type: 'text', placeholder: 'Type or browse for a folder...' });
-        folderInput.setCssStyles({ flex: '1' });
+        applyStaticStyleClasses(folderInput, [{ property: "flex", className: "sl-generated-style-flex-1" }]);
         folderInput.addClass('sl-folder-suggest-input');
 
         // Attach folder autocomplete
         new FolderSuggest(this.app, folderInput);
 
         const addBtn = addRow.createEl('button', { text: 'Add', cls: 'mod-cta' });
-        addBtn.setCssStyles({ flexShrink: '0' });
-        addBtn.addEventListener('click', async () => {
+        applyStaticStyleClasses(addBtn, [{ property: "flex-shrink", className: "sl-generated-style-flex-shrink-0" }]);
+        addBtn.addEventListener('click',  () => runAsyncCallback(async () => {
             const raw = folderInput.value.trim();
             if (!raw) return;
             // Convert absolute OS paths (e.g. "C:/Users/.../Folder" on
@@ -2890,7 +2792,7 @@ export class SceneCardsSettingTab extends PluginSettingTab {
             }
             folderInput.value = '';
             renderFolderList();
-        });
+        }));
 
         const sectionOrder = [
             'Projects & series',
@@ -2954,16 +2856,7 @@ export class SceneCardsSettingTab extends PluginSettingTab {
             // Color swatch before the name
             const nameEl = s.nameEl;
             const swatch = nameEl.createSpan();
-            swatch.setCssStyles({
-                display: 'inline-block',
-                width: '14px',
-                height: '14px',
-                borderRadius: '4px',
-                background: effectiveColor,
-                marginRight: '8px',
-                verticalAlign: 'middle',
-                border: '1px solid var(--background-modifier-border)',
-            });
+            applyStaticStyleClasses(swatch, [{ property: "display", className: "sl-generated-style-display-inline-block" }, { property: "width", className: "sl-generated-style-width-14px" }, { property: "height", className: "sl-generated-style-height-14px" }, { property: "border-radius", className: "sl-generated-style-border-radius-4px" }, { property: "margin-right", className: "sl-generated-style-margin-right-8px" }, { property: "vertical-align", className: "sl-generated-style-vertical-align-middle" }, { property: "border", className: "sl-generated-style-border-1px-solid-var-background-modifier-border" }], { background: effectiveColor });
             nameEl.createSpan({ text: tag });
 
             if (isOverridden) {
@@ -2980,7 +2873,7 @@ export class SceneCardsSettingTab extends PluginSettingTab {
                 picker.onChange(async (value) => {
                     this.plugin.settings.tagColors[tag] = value;
                     s.setDesc(`Custom: ${value}`);
-                    swatch.setCssStyles({ background: value });
+                    applyStaticStyleClasses(swatch, [], { background: value });
                     await this.plugin.saveSettings();
                     this.plugin.refreshOpenViews();
                 });
@@ -3056,80 +2949,42 @@ export class SceneCardsSettingTab extends PluginSettingTab {
 
         // ── Theme picker — card grid ──
         const themeLabel = container.createDiv();
-        themeLabel.setCssStyles({
-            fontSize: '11px',
-            fontWeight: '600',
-            color: 'var(--text-muted)',
-            textTransform: 'uppercase',
-            letterSpacing: '0.05em',
-            marginBottom: '6px',
-        });
+        applyStaticStyleClasses(themeLabel, [{ property: "font-size", className: "sl-generated-style-font-size-11px" }, { property: "font-weight", className: "sl-generated-style-font-weight-600" }, { property: "color", className: "sl-generated-style-color-var-text-muted" }, { property: "text-transform", className: "sl-generated-style-text-transform-uppercase" }, { property: "letter-spacing", className: "sl-generated-style-letter-spacing-0-05em" }, { property: "margin-bottom", className: "sl-generated-style-margin-bottom-6px" }]);
         themeLabel.textContent = 'Theme';
 
         const themeRow = container.createDiv();
-        themeRow.setCssStyles({
-            display: 'flex',
-            gap: '8px',
-            flexWrap: 'wrap',
-            marginBottom: '12px',
-        });
+        applyStaticStyleClasses(themeRow, [{ property: "display", className: "sl-generated-style-display-flex" }, { property: "gap", className: "sl-generated-style-gap-8px" }, { property: "flex-wrap", className: "sl-generated-style-flex-wrap-wrap" }, { property: "margin-bottom", className: "sl-generated-style-margin-bottom-12px" }]);
 
         const themeIds: StickyNoteThemeId[] = ['classic', 'pastel', 'warm', 'cool', 'earth', 'vivid'];
         for (const tid of themeIds) {
             const card = themeRow.createDiv();
-            card.setCssStyles({
-                cursor: 'pointer',
-                padding: '6px 10px',
-                borderRadius: '8px',
-            });
-            card.setCssStyles({ border: tid === settings.stickyNoteTheme
+            applyStaticStyleClasses(card, [{ property: "cursor", className: "sl-generated-style-cursor-pointer" }, { property: "padding", className: "sl-generated-style-padding-6px-10px" }, { property: "border-radius", className: "sl-generated-style-border-radius-8px" }]);
+            applyStaticStyleClasses(card, [], { border: tid === settings.stickyNoteTheme
                 ? '2px solid var(--interactive-accent)'
                 : '2px solid var(--background-modifier-border)' });
-            card.setCssStyles({ background: tid === settings.stickyNoteTheme
+            applyStaticStyleClasses(card, [], { background: tid === settings.stickyNoteTheme
                 ? 'var(--background-modifier-hover)'
                 : 'transparent' });
-            card.setCssStyles({
-                minWidth: '90px',
-                textAlign: 'center',
-                transition: 'border-color 0.15s',
-            });
+            applyStaticStyleClasses(card, [{ property: "min-width", className: "sl-generated-style-min-width-90px" }, { property: "text-align", className: "sl-generated-style-text-align-center" }, { property: "transition", className: "sl-generated-style-transition-border-color-0-15s" }]);
 
             const nameEl = card.createDiv();
-            nameEl.setCssStyles({
-                fontSize: '11px',
-                fontWeight: '600',
-                marginBottom: '2px',
-            });
+            applyStaticStyleClasses(nameEl, [{ property: "font-size", className: "sl-generated-style-font-size-11px" }, { property: "font-weight", className: "sl-generated-style-font-weight-600" }, { property: "margin-bottom", className: "sl-generated-style-margin-bottom-2px" }]);
             nameEl.textContent = STICKY_NOTE_THEME_LABELS[tid];
 
             const hint = card.createDiv();
-            hint.setCssStyles({
-                fontSize: '9px',
-                color: 'var(--text-faint)',
-                marginBottom: '4px',
-            });
+            applyStaticStyleClasses(hint, [{ property: "font-size", className: "sl-generated-style-font-size-9px" }, { property: "color", className: "sl-generated-style-color-var-text-faint" }, { property: "margin-bottom", className: "sl-generated-style-margin-bottom-4px" }]);
             hint.textContent = STICKY_NOTE_THEME_HINTS[tid];
 
             // Mini swatches
             const swatchRow = card.createDiv();
-            swatchRow.setCssStyles({
-                display: 'flex',
-                gap: '2px',
-                justifyContent: 'center',
-                flexWrap: 'wrap',
-            });
+            applyStaticStyleClasses(swatchRow, [{ property: "display", className: "sl-generated-style-display-flex" }, { property: "gap", className: "sl-generated-style-gap-2px" }, { property: "justify-content", className: "sl-generated-style-justify-content-center" }, { property: "flex-wrap", className: "sl-generated-style-flex-wrap-wrap" }]);
             const themeColors = STICKY_NOTE_THEMES[tid];
             for (let i = 0; i < 7; i++) {
                 const dot = swatchRow.createDiv();
-                dot.setCssStyles({
-                    width: '10px',
-                    height: '10px',
-                    borderRadius: '50%',
-                    background: themeColors[i],
-                });
+                applyStaticStyleClasses(dot, [{ property: "width", className: "sl-generated-style-width-10px" }, { property: "height", className: "sl-generated-style-height-10px" }, { property: "border-radius", className: "sl-generated-style-border-radius-50" }], { background: themeColors[i] });
             }
 
-            card.addEventListener('click', async () => {
+            card.addEventListener('click',  () => runAsyncCallback(async () => {
                 // Capture old resolved colors before changing theme
                 const oldPresets = resolveStickyNoteColors(settings);
                 settings.stickyNoteTheme = tid;
@@ -3139,20 +2994,12 @@ export class SceneCardsSettingTab extends PluginSettingTab {
                 await this.migrateCorkboardNoteColors(oldPresets, newPresets);
                 await this.plugin.saveSettings();
                 rerender();
-            });
+            }));
         }
 
         // ── Global HSL sliders ──
         const sliderLabel = container.createDiv();
-        sliderLabel.setCssStyles({
-            fontSize: '11px',
-            fontWeight: '600',
-            color: 'var(--text-muted)',
-            textTransform: 'uppercase',
-            letterSpacing: '0.05em',
-            marginTop: '8px',
-            marginBottom: '6px',
-        });
+        applyStaticStyleClasses(sliderLabel, [{ property: "font-size", className: "sl-generated-style-font-size-11px" }, { property: "font-weight", className: "sl-generated-style-font-weight-600" }, { property: "color", className: "sl-generated-style-color-var-text-muted" }, { property: "text-transform", className: "sl-generated-style-text-transform-uppercase" }, { property: "letter-spacing", className: "sl-generated-style-letter-spacing-0-05em" }, { property: "margin-top", className: "sl-generated-style-margin-top-8px" }, { property: "margin-bottom", className: "sl-generated-style-margin-bottom-6px" }]);
         sliderLabel.textContent = 'Global adjustments';
 
         const createSlider = (
@@ -3163,18 +3010,10 @@ export class SceneCardsSettingTab extends PluginSettingTab {
             onChange: (v: number) => void,
         ) => {
             const row = container.createDiv();
-            row.setCssStyles({
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                marginBottom: '6px',
-            });
+            applyStaticStyleClasses(row, [{ property: "display", className: "sl-generated-style-display-flex" }, { property: "align-items", className: "sl-generated-style-align-items-center" }, { property: "gap", className: "sl-generated-style-gap-8px" }, { property: "margin-bottom", className: "sl-generated-style-margin-bottom-6px" }]);
 
             const lbl = row.createSpan();
-            lbl.setCssStyles({
-                fontSize: '12px',
-                minWidth: '75px',
-            });
+            applyStaticStyleClasses(lbl, [{ property: "font-size", className: "sl-generated-style-font-size-12px" }, { property: "min-width", className: "sl-generated-style-min-width-75px" }]);
             lbl.textContent = label;
 
             const slider = row.createEl('input', {
@@ -3182,14 +3021,10 @@ export class SceneCardsSettingTab extends PluginSettingTab {
                 attr: { min: String(min), max: String(max), step: '1' },
             });
             slider.value = String(value);
-            slider.setCssStyles({ flex: '1' });
+            applyStaticStyleClasses(slider, [{ property: "flex", className: "sl-generated-style-flex-1" }]);
 
             const valEl = row.createSpan();
-            valEl.setCssStyles({
-                fontSize: '11px',
-                minWidth: '30px',
-                textAlign: 'right',
-            });
+            applyStaticStyleClasses(valEl, [{ property: "font-size", className: "sl-generated-style-font-size-11px" }, { property: "min-width", className: "sl-generated-style-min-width-30px" }, { property: "text-align", className: "sl-generated-style-text-align-right" }]);
             valEl.textContent = String(value);
 
             let debounceTimer: number | null = null;
@@ -3201,11 +3036,11 @@ export class SceneCardsSettingTab extends PluginSettingTab {
                 updateSwatches();
                 // Debounce the heavier save + view refresh
                 if (debounceTimer) window.clearTimeout(debounceTimer);
-                debounceTimer = window.setTimeout(async () => {
+                debounceTimer = window.setTimeout( () => runAsyncCallback(async () => {
                     await migrateAndUpdate();
                     await this.plugin.saveSettings();
                     this.plugin.refreshOpenViews();
-                }, 300);
+                }), 300);
             });
         };
 
@@ -3217,19 +3052,11 @@ export class SceneCardsSettingTab extends PluginSettingTab {
         // Two buckets (light/dark backgrounds) so a single global setting
         // stays readable across both bright pastels and dark note colours.
         const fontSectionLabel = container.createDiv();
-        fontSectionLabel.setCssStyles({
-            fontSize: '11px',
-            fontWeight: '600',
-            color: 'var(--text-muted)',
-            textTransform: 'uppercase',
-            letterSpacing: '0.05em',
-            marginTop: '8px',
-            marginBottom: '6px',
-        });
+        applyStaticStyleClasses(fontSectionLabel, [{ property: "font-size", className: "sl-generated-style-font-size-11px" }, { property: "font-weight", className: "sl-generated-style-font-weight-600" }, { property: "color", className: "sl-generated-style-color-var-text-muted" }, { property: "text-transform", className: "sl-generated-style-text-transform-uppercase" }, { property: "letter-spacing", className: "sl-generated-style-letter-spacing-0-05em" }, { property: "margin-top", className: "sl-generated-style-margin-top-8px" }, { property: "margin-bottom", className: "sl-generated-style-margin-bottom-6px" }]);
         fontSectionLabel.textContent = 'Font color';
 
         const fontHelp = container.createEl('p', { cls: 'setting-item-description' });
-        fontHelp.setCssStyles({ marginTop: '0', marginBottom: '8px' });
+        applyStaticStyleClasses(fontHelp, [{ property: "margin-top", className: "sl-generated-style-margin-top-0" }, { property: "margin-bottom", className: "sl-generated-style-margin-bottom-8px" }]);
         fontHelp.textContent = 'Set a dark color for light note backgrounds and a light color for dark note backgrounds. Leave on "auto" to derive the text color from each note\'s background.';
 
         const createFontRow = (
@@ -3239,35 +3066,30 @@ export class SceneCardsSettingTab extends PluginSettingTab {
             onClear: () => void,
         ) => {
             const row = container.createDiv();
-            row.setCssStyles({
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                marginBottom: '6px',
-            });
+            applyStaticStyleClasses(row, [{ property: "display", className: "sl-generated-style-display-flex" }, { property: "align-items", className: "sl-generated-style-align-items-center" }, { property: "gap", className: "sl-generated-style-gap-8px" }, { property: "margin-bottom", className: "sl-generated-style-margin-bottom-6px" }]);
             const lbl = row.createSpan();
-            lbl.setCssStyles({ fontSize: '12px', minWidth: '120px' });
+            applyStaticStyleClasses(lbl, [{ property: "font-size", className: "sl-generated-style-font-size-12px" }, { property: "min-width", className: "sl-generated-style-min-width-120px" }]);
             lbl.textContent = label;
             const picker = row.createEl('input', { type: 'color' });
             picker.value = value && /^#[0-9a-fA-F]{6}$/.test(value) ? value : '#000000';
-            picker.setCssStyles({ width: '32px', height: '20px', padding: '0', border: 'none', cursor: 'pointer' });
+            applyStaticStyleClasses(picker, [{ property: "width", className: "sl-generated-style-width-32px" }, { property: "height", className: "sl-generated-style-height-20px" }, { property: "padding", className: "sl-generated-style-padding-0" }, { property: "border", className: "sl-generated-style-border-none" }, { property: "cursor", className: "sl-generated-style-cursor-pointer" }]);
             const hint = row.createSpan();
-            hint.setCssStyles({ fontSize: '11px', color: 'var(--text-muted)' });
+            applyStaticStyleClasses(hint, [{ property: "font-size", className: "sl-generated-style-font-size-11px" }, { property: "color", className: "sl-generated-style-color-var-text-muted" }]);
             hint.textContent = value ? 'Custom' : 'Auto';
-            picker.addEventListener('input', async () => {
+            picker.addEventListener('input',  () => runAsyncCallback(async () => {
                 onChange(picker.value.toUpperCase());
                 hint.textContent = 'Custom';
                 await this.plugin.saveSettings();
                 this.plugin.refreshOpenViews();
-            });
+            }));
             const clearBtn = row.createEl('button', { text: 'Auto' });
-            clearBtn.setCssStyles({ fontSize: '11px', padding: '2px 10px' });
-            clearBtn.addEventListener('click', async () => {
+            applyStaticStyleClasses(clearBtn, [{ property: "font-size", className: "sl-generated-style-font-size-11px" }, { property: "padding", className: "sl-generated-style-padding-2px-10px" }]);
+            clearBtn.addEventListener('click',  () => runAsyncCallback(async () => {
                 onClear();
                 hint.textContent = 'Auto';
                 await this.plugin.saveSettings();
                 this.plugin.refreshOpenViews();
-            });
+            }));
         };
 
         createFontRow(
@@ -3285,13 +3107,10 @@ export class SceneCardsSettingTab extends PluginSettingTab {
 
         // Reset sliders button
         const resetRow = container.createDiv();
-        resetRow.setCssStyles({ marginBottom: '12px' });
+        applyStaticStyleClasses(resetRow, [{ property: "margin-bottom", className: "sl-generated-style-margin-bottom-12px" }]);
         const resetBtn = resetRow.createEl('button', { text: 'Reset adjustments' });
-        resetBtn.setCssStyles({
-            fontSize: '11px',
-            padding: '2px 10px',
-        });
-        resetBtn.addEventListener('click', async () => {
+        applyStaticStyleClasses(resetBtn, [{ property: "font-size", className: "sl-generated-style-font-size-11px" }, { property: "padding", className: "sl-generated-style-padding-2px-10px" }]);
+        resetBtn.addEventListener('click',  () => runAsyncCallback(async () => {
             const oldPresets = presetsSnapshot;
             settings.stickyNoteHue = 0;
             settings.stickyNoteSaturation = 0;
@@ -3300,27 +3119,15 @@ export class SceneCardsSettingTab extends PluginSettingTab {
             await this.migrateCorkboardNoteColors(oldPresets, newPresets);
             await this.plugin.saveSettings();
             rerender();
-        });
+        }));
 
         // ── Colour swatches with per-colour overrides ──
         const swatchLabel = container.createDiv();
-        swatchLabel.setCssStyles({
-            fontSize: '11px',
-            fontWeight: '600',
-            color: 'var(--text-muted)',
-            textTransform: 'uppercase',
-            letterSpacing: '0.05em',
-            marginBottom: '6px',
-        });
+        applyStaticStyleClasses(swatchLabel, [{ property: "font-size", className: "sl-generated-style-font-size-11px" }, { property: "font-weight", className: "sl-generated-style-font-weight-600" }, { property: "color", className: "sl-generated-style-color-var-text-muted" }, { property: "text-transform", className: "sl-generated-style-text-transform-uppercase" }, { property: "letter-spacing", className: "sl-generated-style-letter-spacing-0-05em" }, { property: "margin-bottom", className: "sl-generated-style-margin-bottom-6px" }]);
         swatchLabel.textContent = 'Preview & individual overrides';
 
         const swatchGrid = container.createDiv();
-        swatchGrid.setCssStyles({
-            display: 'flex',
-            gap: '6px',
-            flexWrap: 'wrap',
-            marginBottom: '8px',
-        });
+        applyStaticStyleClasses(swatchGrid, [{ property: "display", className: "sl-generated-style-display-flex" }, { property: "gap", className: "sl-generated-style-gap-6px" }, { property: "flex-wrap", className: "sl-generated-style-flex-wrap-wrap" }, { property: "margin-bottom", className: "sl-generated-style-margin-bottom-8px" }]);
 
         const updateSwatches = () => {
             swatchGrid.empty();
@@ -3330,25 +3137,14 @@ export class SceneCardsSettingTab extends PluginSettingTab {
                 const isOverridden = settings.stickyNoteOverrides[i] !== undefined;
 
                 const cell = swatchGrid.createDiv();
-                cell.setCssStyles({
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    gap: '2px',
-                    width: '52px',
-                });
+                applyStaticStyleClasses(cell, [{ property: "display", className: "sl-generated-style-display-flex" }, { property: "flex-direction", className: "sl-generated-style-flex-direction-column" }, { property: "align-items", className: "sl-generated-style-align-items-center" }, { property: "gap", className: "sl-generated-style-gap-2px" }, { property: "width", className: "sl-generated-style-width-52px" }]);
 
                 const dot = cell.createDiv();
-                dot.setCssStyles({
-                    width: '32px',
-                    height: '32px',
-                    borderRadius: '6px',
-                    background: color,
-                });
-                dot.setCssStyles({ border: isOverridden
+                applyStaticStyleClasses(dot, [{ property: "width", className: "sl-generated-style-width-32px" }, { property: "height", className: "sl-generated-style-height-32px" }, { property: "border-radius", className: "sl-generated-style-border-radius-6px" }], { background: color });
+                applyStaticStyleClasses(dot, [], { border: isOverridden
                     ? '2px solid var(--interactive-accent)'
                     : '1px solid var(--background-modifier-border)' });
-                dot.setCssStyles({ cursor: 'pointer' });
+                applyStaticStyleClasses(dot, [{ property: "cursor", className: "sl-generated-style-cursor-pointer" }]);
                 dot.title = `${label}: ${color}${isOverridden ? ' (custom)' : ''}\nClick to change`;
 
                 // Hidden colour picker
@@ -3356,31 +3152,22 @@ export class SceneCardsSettingTab extends PluginSettingTab {
                     type: 'color',
                     attr: { value: color },
                 });
-                picker.setCssStyles({
-                    position: 'absolute',
-                    opacity: '0',
-                    pointerEvents: 'none',
-                    width: '0',
-                    height: '0',
-                });
+                applyStaticStyleClasses(picker, [{ property: "position", className: "sl-generated-style-position-absolute" }, { property: "opacity", className: "sl-generated-style-opacity-0" }, { property: "pointer-events", className: "sl-generated-style-pointer-events-none" }, { property: "width", className: "sl-generated-style-width-0" }, { property: "height", className: "sl-generated-style-height-0" }]);
 
                 dot.addEventListener('click', () => picker.click());
-                picker.addEventListener('input', async () => {
+                picker.addEventListener('input',  () => runAsyncCallback(async () => {
                     const oldPresets = presetsSnapshot;
                     settings.stickyNoteOverrides[i] = picker.value.toUpperCase();
-                    dot.setCssStyles({
-                        background: picker.value,
-                        border: '2px solid var(--interactive-accent)',
-                    });
+                    applyStaticStyleClasses(dot, [{ property: "border", className: "sl-generated-style-border-2px-solid-var-interactive-accent" }], { background: picker.value });
                     const newPresets = resolveStickyNoteColors(settings);
                     await this.migrateCorkboardNoteColors(oldPresets, newPresets);
                     presetsSnapshot = newPresets;
                     await this.plugin.saveSettings();
                     this.plugin.refreshOpenViews();
-                });
+                }));
 
                 // Right-click to reset
-                dot.addEventListener('contextmenu', async (e) => {
+                dot.addEventListener('contextmenu',  (e) => runAsyncCallback(async () => {
                     e.preventDefault();
                     if (isOverridden) {
                         const oldPresets = presetsSnapshot;
@@ -3392,41 +3179,33 @@ export class SceneCardsSettingTab extends PluginSettingTab {
                         this.plugin.refreshOpenViews();
                         updateSwatches();
                     }
-                });
+                }));
 
                 const nameEl = cell.createDiv();
-                nameEl.setCssStyles({
-                    fontSize: '9px',
-                    color: 'var(--text-muted)',
-                    textAlign: 'center',
-                    lineHeight: '1.1',
-                });
+                applyStaticStyleClasses(nameEl, [{ property: "font-size", className: "sl-generated-style-font-size-9px" }, { property: "color", className: "sl-generated-style-color-var-text-muted" }, { property: "text-align", className: "sl-generated-style-text-align-center" }, { property: "line-height", className: "sl-generated-style-line-height-1-1" }]);
                 nameEl.textContent = label;
             }
         };
         updateSwatches();
 
         const helpText = container.createEl('p', { cls: 'setting-item-description' });
-        helpText.setCssStyles({ marginTop: '4px' });
+        applyStaticStyleClasses(helpText, [{ property: "margin-top", className: "sl-generated-style-margin-top-4px" }]);
         helpText.textContent = 'Click a swatch to override that colour. Right-click to reset it. Sliders tint all 14 colours at once.';
 
         // Clear all overrides
         if (Object.keys(settings.stickyNoteOverrides).length > 0) {
             const clearRow = container.createDiv();
-            clearRow.setCssStyles({ marginTop: '4px' });
+            applyStaticStyleClasses(clearRow, [{ property: "margin-top", className: "sl-generated-style-margin-top-4px" }]);
             const clearBtn = clearRow.createEl('button', { text: 'Clear all colour overrides' });
-            clearBtn.setCssStyles({
-                fontSize: '11px',
-                padding: '2px 10px',
-            });
-            clearBtn.addEventListener('click', async () => {
+            applyStaticStyleClasses(clearBtn, [{ property: "font-size", className: "sl-generated-style-font-size-11px" }, { property: "padding", className: "sl-generated-style-padding-2px-10px" }]);
+            clearBtn.addEventListener('click',  () => runAsyncCallback(async () => {
                 const oldPresets = presetsSnapshot;
                 settings.stickyNoteOverrides = {};
                 const newPresets = resolveStickyNoteColors(settings);
                 await this.migrateCorkboardNoteColors(oldPresets, newPresets);
                 await this.plugin.saveSettings();
                 rerender();
-            });
+            }));
         }
     }
 
@@ -3447,11 +3226,11 @@ export class SceneCardsSettingTab extends PluginSettingTab {
                     .setIcon('pencil')
                     .setTooltip('Edit template')
                     .onClick(() => {
-                        new TemplateEditorModal(this.app, { ...tpl }, async (updated) => {
+                        new TemplateEditorModal(this.app, { ...tpl },  (updated) => runAsyncCallback(async () => {
                             this.plugin.settings.sceneTemplates[i] = updated;
                             await this.plugin.saveSettings();
                             this.renderTemplateList(container);
-                        }).open();
+                        })).open();
                     }))
                 .addExtraButton(btn => btn
                     .setIcon('trash')
@@ -3504,14 +3283,14 @@ export class SceneCardsSettingTab extends PluginSettingTab {
                             this.app,
                             tpl.section,
                             tpl,
-                            async (updated) => {
+                             (updated) => runAsyncCallback(async () => {
                                 await this.plugin.fieldTemplates.update(tpl.id, updated);
                                 this.renderSceneCustomFieldList(container);
-                            },
-                            async () => {
+                            }),
+                             () => runAsyncCallback(async () => {
                                 await this.plugin.fieldTemplates.remove(tpl.id);
                                 this.renderSceneCustomFieldList(container);
-                            },
+                            }),
                             ['Scene'],
                         );
                         modal.open();
@@ -3923,7 +3702,7 @@ class TemplateEditorModal extends Modal {
         new Setting(contentEl)
             .setName('Default status')
             .addDropdown(dd => {
-                dd.addOption('', '(none)');
+                dd.addOption('', '(None)');
                 const statuses = getStatusOrder();
                 const cfg = getStatusConfig();
                 statuses.forEach(s => dd.addOption(s, cfg[s]?.label ?? (s.charAt(0).toUpperCase() + s.slice(1))));
@@ -3974,10 +3753,7 @@ class TemplateEditorModal extends Modal {
         bodyArea.setValue(this.template.bodyTemplate);
         bodyArea.onChange(v => this.template.bodyTemplate = v);
         bodyArea.inputEl.rows = 10;
-        bodyArea.inputEl.setCssStyles({
-            width: '100%',
-            fontFamily: 'var(--font-monospace)',
-        });
+        applyStaticStyleClasses(bodyArea.inputEl, [{ property: "width", className: "sl-generated-style-width-100" }, { property: "font-family", className: "sl-generated-style-font-family-var-font-monospace" }]);
 
         const btnRow = contentEl.createDiv({ cls: 'story-line-button-row' });
         const cancelBtn = btnRow.createEl('button', { text: 'Cancel' });
@@ -4030,4 +3806,4 @@ class FolderSuggest extends AbstractInputSuggest<TFolder> {
         this.close();
     }
 }
-/* eslint-enable @typescript-eslint/no-floating-promises, @typescript-eslint/no-misused-promises, @typescript-eslint/no-unnecessary-type-assertion -- end of file-wide suppression block opened at line 1 */
+/* eslint-enable @typescript-eslint/no-floating-promises, @typescript-eslint/no-unnecessary-type-assertion -- end of file-wide suppression block opened at line 1 */

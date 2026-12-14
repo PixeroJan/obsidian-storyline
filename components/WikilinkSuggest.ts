@@ -13,6 +13,7 @@
 
 import { App } from 'obsidian';
 import { getVaultMarkdownFiles } from '../utils/vault';
+import { applyStaticStyleClasses } from '../utils/staticStyles';
 
 export interface WikilinkSuggestOptions {
     app: App;
@@ -199,21 +200,7 @@ export class WikilinkSuggest {
         const rect = this.textareaEl.getBoundingClientRect();
         // Simple heuristic: anchor below the textarea, indented by caret column
         // approximation. Good enough for a small notes field.
-        this.dropdown.setCssStyles({
-            position: 'fixed',
-            left: `${Math.round(rect.left)}px`,
-            top: `${Math.round(rect.bottom + 2)}px`,
-            minWidth: `${Math.min(320, Math.max(180, rect.width))}px`,
-            maxWidth: '420px',
-            maxHeight: '240px',
-            overflowY: 'auto',
-            zIndex: '9999',
-            background: 'var(--background-primary)',
-            border: '1px solid var(--background-modifier-border)',
-            borderRadius: '6px',
-            boxShadow: '0 4px 16px rgba(0,0,0,0.15)',
-            padding: '4px',
-        });
+        applyStaticStyleClasses(this.dropdown, [{ property: "position", className: "sl-generated-style-position-fixed" }, { property: "max-width", className: "sl-generated-style-max-width-420px" }, { property: "max-height", className: "sl-generated-style-max-height-240px" }, { property: "overflow-y", className: "sl-generated-style-overflow-y-auto" }, { property: "z-index", className: "sl-generated-style-z-index-9999" }, { property: "background", className: "sl-generated-style-background-var-background-primary" }, { property: "border", className: "sl-generated-style-border-1px-solid-var-background-modifier-border" }, { property: "border-radius", className: "sl-generated-style-border-radius-6px" }, { property: "box-shadow", className: "sl-generated-style-box-shadow-0-4px-16px-rgba-0-0-0-0-15" }, { property: "padding", className: "sl-generated-style-padding-4px" }], { left: `${Math.round(rect.left)}px`, top: `${Math.round(rect.bottom + 2)}px`, minWidth: `${Math.min(320, Math.max(180, rect.width))}px` });
     }
 
     // ─── Commit ───────────────────────────────────────────────

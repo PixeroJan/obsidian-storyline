@@ -8,6 +8,7 @@
 
 import type { Character } from '../models/Character';
 import { RELATION_BASE_TYPE_BY_CATEGORY, getRoleDisplay } from '../models/Character';
+import { applyStaticStyleClasses } from '../utils/staticStyles';
 
 export type RelationshipType = 'ally' | 'enemy' | 'romantic' | 'family' | 'mentor' | 'other';
 
@@ -146,14 +147,9 @@ export class RelationshipMap {
                 dashOffset += length;
                 return `${index % 2 === 0 ? color : 'transparent'} ${start}px ${dashOffset}px`;
             });
-            swatch.setCssStyles({
-                width: '24px',
-                height: '2px',
-                flex: '0 0 24px',
-                background: dashStops.length
+            applyStaticStyleClasses(swatch, [{ property: "width", className: "sl-generated-style-width-24px" }, { property: "height", className: "sl-generated-style-height-2px" }, { property: "flex", className: "sl-generated-style-flex-0-0-24px" }], { background: dashStops.length
                     ? `repeating-linear-gradient(90deg, ${dashStops.join(', ')})`
-                    : color,
-            });
+                    : color });
             item.createSpan({ text: `${type.charAt(0).toUpperCase() + type.slice(1)} (${EDGE_STYLE_LABELS[type]})` });
             item.addEventListener('click', () => {
                 if (this.hiddenTypes.has(type)) {
@@ -168,10 +164,10 @@ export class RelationshipMap {
         const directionLegend = this.container.createDiv('relationship-map-direction-legend');
         const reciprocalKey = directionLegend.createSpan('relationship-map-direction-key');
         reciprocalKey.createEl('strong', { text: '\u2194' });
-        reciprocalKey.createSpan({ text: ' reverse relationship present' });
+        reciprocalKey.createSpan({ text: ' Reverse relationship present' });
         const oneSidedKey = directionLegend.createSpan('relationship-map-direction-key');
         oneSidedKey.createEl('strong', { text: '\u2192' });
-        oneSidedKey.createSpan({ text: ' one-way or reverse relationship missing' });
+        oneSidedKey.createSpan({ text: ' One-way or reverse relationship missing' });
 
         // SVG container
         const wrapper = this.container.createDiv('relationship-map-wrapper');
@@ -240,7 +236,7 @@ export class RelationshipMap {
     }
 
     destroy(): void {
-        if (this.animFrame) cancelAnimationFrame(this.animFrame);
+        if (this.animFrame) window.cancelAnimationFrame(this.animFrame);
         this.animFrame = 0;
         if (this.resizeObserver) {
             this.resizeObserver.disconnect();

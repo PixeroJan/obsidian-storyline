@@ -29,13 +29,13 @@ export class ResearchManager {
     /** Scan the active project's Research/ folder and index all posts, including linked notes. */
     async scan(): Promise<void> {
         this.posts.clear();
-        const folder = this.getResearchFolder();
-        if (!folder) return;
+        const folders = this.getResearchFolders();
+        if (folders.length === 0) return;
 
-        const abstract = this.app.vault.getAbstractFileByPath(folder);
-        if (!(abstract instanceof TFolder)) return;
-
-        await this.scanFolder(abstract, undefined);
+        for (const folder of folders) {
+            const abstract = this.app.vault.getAbstractFileByPath(folder);
+            if (abstract instanceof TFolder) await this.scanFolder(abstract, undefined);
+        }
 
         // Load linked notes
         await this.loadLinks();
@@ -67,7 +67,38 @@ export class ResearchManager {
     getResearchFolder(): string | undefined {
         const project = this.plugin.sceneManager?.activeProject;
         if (!project) return undefined;
+        const seriesFolder = this.plugin.sceneManager.getSeriesFolder();
+        if (seriesFolder) return normalizePath(`${seriesFolder}/Research`);
         return project.researchFolder;
+    }
+
+    /** Include book-local folders from before research became series-shared. */
+    private getResearchFolders(): string[] {
+        const researchFolder = this.getResearchFolder();
+        if (!researchFolder) return [];
+
+        const folders = new Set([researchFolder]);
+        const seriesFolder = this.plugin.sceneManager?.getSeriesFolder();
+        if (!seriesFolder) return Array.from(folders);
+
+        const series = this.app.vault.getAbstractFileByPath(seriesFolder);
+        if (series instanceof TFolder) {
+            for (const child of series.children) {
+                if (!(child instanceof TFolder)) continue;
+                const childResearch = this.app.vault.getAbstractFileByPath(`${child.path}/Research`);
+                if (childResearch instanceof TFolder) folders.add(childResearch.path);
+            }
+        }
+
+        const seriesResearchPath = normalizePath(`${seriesFolder}/Research`);
+        if (this.app.vault.getAbstractFileByPath(seriesResearchPath) instanceof TFolder) {
+            folders.add(seriesResearchPath);
+        }
+        const codexResearchPath = normalizePath(`${seriesFolder}/Codex/Research`);
+        if (this.app.vault.getAbstractFileByPath(codexResearchPath) instanceof TFolder) {
+            folders.add(codexResearchPath);
+        }
+        return Array.from(folders);
     }
 
     private async parseFile(file: TFile): Promise<ResearchPost | null> {
@@ -277,21 +308,21 @@ export class ResearchManager {
     private async loadLinks(): Promise<void> {
         this.linkedPaths.clear();
         this.linksLoaded = true;
-        const folder = this.getResearchFolder();
-        if (!folder) return;
-        const linksPath = normalizePath(`${folder}/.links.json`);
         const adapter = this.app.vault.adapter;
-        if (!await adapter.exists(linksPath)) return;
-        try {
-            const raw = await adapter.read(linksPath);
-            const data = JSON.parse(raw);
-            if (Array.isArray(data)) {
-                for (const entry of data) {
-                    if (typeof entry === 'string') this.linkedPaths.add(entry);
-                    else if (entry?.path) this.linkedPaths.add(entry.path);
+        for (const folder of this.getResearchFolders()) {
+            const linksPath = normalizePath(`${folder}/.links.json`);
+            if (!await adapter.exists(linksPath)) continue;
+            try {
+                const raw = await adapter.read(linksPath);
+                const data = JSON.parse(raw);
+                if (Array.isArray(data)) {
+                    for (const entry of data) {
+                        if (typeof entry === 'string') this.linkedPaths.add(entry);
+                        else if (entry?.path) this.linkedPaths.add(entry.path);
+                    }
                 }
-            }
-        } catch { /* corrupted file — ignore */ }
+            } catch { /* corrupted file — ignore */ }
+        }
     }
 
     /** Persist the linked paths to .links.json. */
@@ -301,7 +332,13 @@ export class ResearchManager {
         await this.ensureFolder(folder);
         const linksPath = normalizePath(`${folder}/.links.json`);
         const data = Array.from(this.linkedPaths);
-        await this.app.vault.adapter.write(linksPath, JSON.stringify(data, null, 2));
+        const adapter = this.app.vault.adapter;
+        await adapter.write(linksPath, JSON.stringify(data, null, 2));
+        for (const legacyFolder of this.getResearchFolders()) {
+            if (legacyFolder === folder) continue;
+            const legacyLinksPath = normalizePath(`${legacyFolder}/.links.json`);
+            if (await adapter.exists(legacyLinksPath)) await adapter.remove(legacyLinksPath);
+        }
     }
 
     /** Parse any vault file as a linked research post. */

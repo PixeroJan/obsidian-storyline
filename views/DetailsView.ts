@@ -1,10 +1,12 @@
-/* eslint-disable @typescript-eslint/no-floating-promises, @typescript-eslint/no-misused-promises -- Obsidian's API surface forces dynamic dispatch; floating promises are intentional in DOM/event handlers */
+/* eslint-disable @typescript-eslint/no-floating-promises -- Obsidian's API surface forces dynamic dispatch; floating promises are intentional in DOM/event handlers */
 import { EventRef, ItemView, MarkdownView, TFile, WorkspaceLeaf } from 'obsidian';
 import type SceneCardsPlugin from '../main';
 import { SceneManager } from '../services/SceneManager';
 import { InspectorComponent } from '../components/Inspector';
 import { ManuscriptView } from './ManuscriptView';
 import { MANUSCRIPT_VIEW_TYPE, DETAILS_VIEW_TYPE } from '../constants';
+import { runAsyncCallback } from '../utils/asyncCallback';
+import { applyStaticStyleClasses } from '../utils/staticStyles';
 
 /**
  * Standalone Scene Details view — hosts the full InspectorComponent
@@ -50,7 +52,7 @@ export class DetailsView extends ItemView {
 
         const detailsPanelEl = panelsHost.createDiv('sl-inspector-panel is-active');
         this.inspectorHost = detailsPanelEl.createDiv('story-line-inspector-panel sl-sidebar-inspector');
-        this.inspectorHost.setCssStyles({ display: 'none' });
+        applyStaticStyleClasses(this.inspectorHost, [{ property: "display", className: "sl-generated-style-display-none" }]);
 
         this.emptyEl = panelsHost.createDiv('sl-scene-inspector-empty');
         this.emptyEl.createEl('p', { text: 'Open a scene file to see its details here.' });
@@ -66,20 +68,20 @@ export class DetailsView extends ItemView {
                         this.app.workspace.getLeaf('tab').openFile(file);
                     }
                 },
-                onDelete: async (scene) => {
+                onDelete:  (scene) => runAsyncCallback(async () => {
                     await this.sceneManager.deleteScene(scene.filePath);
                     this.inspectorComponent?.hide();
                     this.refreshEmptyState();
-                },
+                }),
                 onRefresh: () => {
                     this.lastEditTime = Date.now();
                     this.refreshCurrentScene();
                 },
-                onStatusChange: async (scene, status) => {
+                onStatusChange:  (scene, status) => runAsyncCallback(async () => {
                     this.lastEditTime = Date.now();
                     await this.sceneManager.updateScene(scene.filePath, { status });
                     this.refreshCurrentScene();
-                },
+                }),
             },
         );
 
@@ -172,7 +174,7 @@ export class DetailsView extends ItemView {
     private refreshEmptyState(): void {
         if (!this.emptyEl) return;
         const hasScene = !!this.inspectorComponent?.getCurrentScene?.();
-        this.emptyEl.setCssStyles({ display: hasScene ? 'none' : 'block' });
+        applyStaticStyleClasses(this.emptyEl, [], { display: hasScene ? 'none' : 'block' });
     }
 }
-/* eslint-enable @typescript-eslint/no-floating-promises, @typescript-eslint/no-misused-promises -- end of file-wide suppression block opened at line 1 */
+/* eslint-enable @typescript-eslint/no-floating-promises -- end of file-wide suppression block opened at line 1 */

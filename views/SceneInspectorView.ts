@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-floating-promises, @typescript-eslint/no-misused-promises -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
+/* eslint-disable @typescript-eslint/no-floating-promises -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
 import { EventRef, ItemView, WorkspaceLeaf, TFile, MarkdownView, Menu, setIcon } from 'obsidian';
 import type SceneCardsPlugin from '../main';
 import { SceneManager } from '../services/SceneManager';
@@ -19,6 +19,8 @@ import {
     DETAILS_VIEW_TYPE,
     NOTES_VIEW_TYPE,
 } from '../constants';
+import { runAsyncCallback } from '../utils/asyncCallback';
+import { applyStaticStyleClasses, setInlineStyleProperty } from '../utils/staticStyles';
 
 type InspectorTab = 'synopsis' | 'notes' | 'comments' | 'details' | 'research' | 'help';
 
@@ -137,7 +139,7 @@ export class SceneInspectorView extends ItemView {
         const detailsPanelEl = panelsHost.createDiv('sl-inspector-panel');
         this.tabPanels.details = detailsPanelEl;
         const inspectorHost = detailsPanelEl.createDiv('story-line-inspector-panel sl-sidebar-inspector');
-        inspectorHost.setCssStyles({ display: 'none' });
+        applyStaticStyleClasses(inspectorHost, [{ property: "display", className: "sl-generated-style-display-none" }]);
 
         // Empty state (shared across Info + Details)
         this.emptyEl = panelsHost.createDiv('sl-scene-inspector-empty');
@@ -166,20 +168,20 @@ export class SceneInspectorView extends ItemView {
                         this.app.workspace.getLeaf('tab').openFile(file);
                     }
                 },
-                onDelete: async (scene) => {
+                onDelete:  (scene) => runAsyncCallback(async () => {
                     await this.sceneManager.deleteScene(scene.filePath);
                     this.inspectorComponent?.hide();
                     this.refreshEmptyState();
-                },
+                }),
                 onRefresh: () => {
                     this.lastEditTime = Date.now();
                     this.refreshCurrentScene();
                 },
-                onStatusChange: async (scene, status) => {
+                onStatusChange:  (scene, status) => runAsyncCallback(async () => {
                     this.lastEditTime = Date.now();
                     await this.sceneManager.updateScene(scene.filePath, { status });
                     this.refreshCurrentScene();
-                },
+                }),
             }
         );
 
@@ -355,7 +357,7 @@ export class SceneInspectorView extends ItemView {
             // (the `.is-active` class handles the active panel's display
             // mode — `flex` for synopsis/notes so the textarea fills the
             // pane, `block` for everyone else).
-            panel.style.display = isActive ? '' : 'none';
+            setInlineStyleProperty(panel, "display", isActive ? '' : 'none');
             panel.toggleClass('is-active', isActive);
         }
         // Toggle padding-collapse on the panels host when an embedded
@@ -427,7 +429,7 @@ export class SceneInspectorView extends ItemView {
         if (!this.emptyEl) return;
         const sceneTabs: InspectorTab[] = ['synopsis', 'notes', 'comments', 'details'];
         const showEmpty = sceneTabs.includes(this.activeTab) && !this.hasSceneShown();
-        this.emptyEl.setCssStyles({ display: showEmpty ? 'block' : 'none' });
+        applyStaticStyleClasses(this.emptyEl, [], { display: showEmpty ? 'block' : 'none' });
     }
 
     private updateForActiveFile(): void {
@@ -527,4 +529,4 @@ export class SceneInspectorView extends ItemView {
         this.showComments({ filePath: file.path, title: file.basename, body: '' }, source);
     }
 }
-/* eslint-enable @typescript-eslint/no-floating-promises, @typescript-eslint/no-misused-promises -- end of file-wide suppression block opened at line 1 */
+/* eslint-enable @typescript-eslint/no-floating-promises -- end of file-wide suppression block opened at line 1 */

@@ -3,6 +3,7 @@ import { App, Modal, Notice, Setting } from 'obsidian';
 import { UniversalFieldTemplate, UniversalFieldType, generateId, suggestTopLevelKey, isReservedTopLevelKey } from '../services/FieldTemplateService';
 import { CHARACTER_CATEGORIES } from '../models/Character';
 import { pickVaultFolder } from './FolderPicker';
+import { applyStaticStyleClasses , setInlineStyleProperty} from '../utils/staticStyles';
 
 // ═══════════════════════════════════════════════════════
 //  Add / Edit Universal Field Modal
@@ -141,11 +142,11 @@ export class AddFieldModal extends Modal {
                     this.type = v as UniversalFieldType;
                     const showOpts = this.type === 'dropdown' || this.type === 'multi-select';
                     if (optionsContainer) {
-                        optionsContainer.setCssStyles({ display: showOpts ? '' : 'none' });
+                        applyStaticStyleClasses(optionsContainer, [], { display: showOpts ? '' : 'none' });
                     }
                     if (folderSourceContainer) {
                         const showFolderSrc = this.type === 'multi-select' || this.type === 'dropdown';
-                        folderSourceContainer.setCssStyles({ display: showFolderSrc ? '' : 'none' });
+                        applyStaticStyleClasses(folderSourceContainer, [], { display: showFolderSrc ? '' : 'none' });
                     }
                     refreshLinkTargetVisibility();
                 });
@@ -163,13 +164,15 @@ export class AddFieldModal extends Modal {
 
         // ── Dropdown options ──
         optionsContainer = contentEl.createDiv('storyline-field-options-container');
-        if (this.type !== 'dropdown' && this.type !== 'multi-select') optionsContainer.setCssStyles({ display: 'none' });
+        if (this.type !== 'dropdown' && this.type !== 'multi-select') {
+            applyStaticStyleClasses(optionsContainer, [{ property: 'display', className: 'sl-generated-style-display-none' }]);
+        }
 
         const optionsLabel = optionsContainer.createDiv({
             cls: 'setting-item-name',
             text: 'Dropdown options',
         });
-        optionsLabel.setCssStyles({ marginBottom: '4px' });
+        applyStaticStyleClasses(optionsLabel, [{ property: "margin-bottom", className: "sl-generated-style-margin-bottom-4px" }]);
 
         const optionsList = optionsContainer.createDiv('storyline-field-options-list');
         const renderOptions = () => {
@@ -213,10 +216,10 @@ export class AddFieldModal extends Modal {
 
         // ── Folder source (dropdown / multi-select) ──
         folderSourceContainer = contentEl.createDiv('storyline-field-folder-source-container');
-        if (this.type !== 'multi-select' && this.type !== 'dropdown') folderSourceContainer.setCssStyles({ display: 'none' });
+        if (this.type !== 'multi-select' && this.type !== 'dropdown') applyStaticStyleClasses(folderSourceContainer, [{ property: "display", className: "sl-generated-style-display-none" }]);
         new Setting(folderSourceContainer)
             .setName('Selectable notes folder (optional)')
-            .setDesc('Vault folder whose Markdown notes become selectable entries (e.g. Codex/Items/)')
+            .setDesc('Vault folder whose Markdown notes become selectable entries (e.g. Codex/items/)')
             .addText(text => {
                 text.setPlaceholder('E.g. World/traits')
                     .setValue(this.folderSource)
@@ -246,7 +249,7 @@ export class AddFieldModal extends Modal {
             });
         refreshLinkTargetVisibility = () => {
             const enabled = (this.type === 'dropdown' || this.type === 'multi-select') && !!this.folderSource.trim();
-            linkTargetSetting.settingEl.style.display = enabled ? '' : 'none';
+            setInlineStyleProperty(linkTargetSetting.settingEl, "display", enabled ? '' : 'none');
             if (!enabled) this.linkTarget = false;
         };
         refreshLinkTargetVisibility();

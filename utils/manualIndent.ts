@@ -43,13 +43,15 @@ function inlineCodeRanges(line: string): Array<[number, number]> {
 
 function inlineMathRanges(line: string): Array<[number, number]> {
     const ranges: Array<[number, number]> = [];
-    const pattern = /(?<!\\)(\$\$?|\\\(|\\\[)/g;
+    const pattern = /(^|[^\\])(\$\$?|\\\(|\\\[)/g;
     let opening: RegExpExecArray | null;
     while ((opening = pattern.exec(line))) {
-        const delimiter = opening[0] === '\\(' ? '\\)' : opening[0] === '\\[' ? '\\]' : opening[0];
+        const openingStart = opening.index + opening[1].length;
+        const openingDelimiter = opening[2];
+        const delimiter = openingDelimiter === '\\(' ? '\\)' : openingDelimiter === '\\[' ? '\\]' : openingDelimiter;
         const closing = line.indexOf(delimiter, pattern.lastIndex);
         if (closing < 0) continue;
-        ranges.push([opening.index, closing + delimiter.length]);
+        ranges.push([openingStart, closing + delimiter.length]);
         pattern.lastIndex = closing + delimiter.length;
     }
     return ranges;

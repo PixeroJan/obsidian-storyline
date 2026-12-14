@@ -1,14 +1,16 @@
-/* eslint-disable @typescript-eslint/no-floating-promises, @typescript-eslint/no-misused-promises, @typescript-eslint/no-unnecessary-type-assertion -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
+/* eslint-disable @typescript-eslint/no-floating-promises, @typescript-eslint/no-unnecessary-type-assertion -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
 import { ItemView, WorkspaceLeaf, Menu, TFile, setIcon } from 'obsidian';
 import type SceneCardsPlugin from '../main';
 import { ManuscriptView } from './ManuscriptView';
-import { resolveTagColor, getPlotlineHSL } from '../settings';
 import { attachTooltip } from '../components/Tooltip';
 import { SceneCardComponent } from '../components/SceneCard';
 import { compareActChapter, getActDisplayLabel } from '../utils/actChapter';
 import { SceneManager } from '../services/SceneManager';
 import { MANUSCRIPT_VIEW_TYPE, NAVIGATOR_VIEW_TYPE } from '../constants';
 import { Scene, getStatusOrder, resolveStatusCfg } from '../models/Scene';
+import { runAsyncCallback } from '../utils/asyncCallback';
+import { applyStaticStyleClasses } from '../utils/staticStyles';
+import { applyPlotlineStripe, makePlotlineColorResolver, type PlotlineColorResolver } from '../utils/plotlineColor';
 
 /**
  * Sort modes available in the navigator.
@@ -68,6 +70,7 @@ export class NavigatorView extends ItemView {
     private sortBtn: HTMLElement | null = null;
     private chipsExpanded = false;
     private chaptersExpanded = false;
+    private plotlineColorResolver: PlotlineColorResolver | null = null;
 
     constructor(leaf: WorkspaceLeaf, plugin: SceneCardsPlugin, sceneManager: SceneManager) {
         super(leaf);
@@ -153,11 +156,11 @@ export class NavigatorView extends ItemView {
             this.chipsExpanded = !this.chipsExpanded;
             toggleIcon.textContent = this.chipsExpanded ? '▾' : '▸';
             if (this.chipRow) {
-                this.chipRow.setCssStyles({ display: this.chipsExpanded ? '' : 'none' });
+                applyStaticStyleClasses(this.chipRow, [], { display: this.chipsExpanded ? '' : 'none' });
             }
         });
         this.chipRow = this.chipSection.createDiv('sl-nav-plotline-list');
-        this.chipRow.setCssStyles({ display: 'none' });
+        applyStaticStyleClasses(this.chipRow, [{ property: "display", className: "sl-generated-style-display-none" }]);
 
         // ── Chapter filter (independent from Manuscript filters) ──
         this.chapterSection = container.createDiv('sl-nav-chip-section');
@@ -170,11 +173,11 @@ export class NavigatorView extends ItemView {
             this.chaptersExpanded = !this.chaptersExpanded;
             chapterToggleIcon.textContent = this.chaptersExpanded ? '▾' : '▸';
             if (this.chapterRow) {
-                this.chapterRow.setCssStyles({ display: this.chaptersExpanded ? '' : 'none' });
+                applyStaticStyleClasses(this.chapterRow, [], { display: this.chaptersExpanded ? '' : 'none' });
             }
         });
         this.chapterRow = this.chapterSection.createDiv('sl-nav-plotline-list');
-        this.chapterRow.setCssStyles({ display: 'none' });
+        applyStaticStyleClasses(this.chapterRow, [{ property: "display", className: "sl-generated-style-display-none" }]);
 
         // ── Scene list ──
         this.listEl = container.createDiv('sl-nav-list');
@@ -196,6 +199,7 @@ export class NavigatorView extends ItemView {
      * Called by refreshOpenViews() to re-render the navigator.
      */
     refresh(): void {
+        this.plotlineColorResolver = makePlotlineColorResolver(this.plugin, 'navigator');
         this.renderChips();
         this.renderChapterFilter();
         this.renderList();
@@ -214,10 +218,10 @@ export class NavigatorView extends ItemView {
 
         // Hide entire section if no tags
         if (tags.length === 0) {
-            this.chipSection.setCssStyles({ display: 'none' });
+            applyStaticStyleClasses(this.chipSection, [{ property: "display", className: "sl-generated-style-display-none" }]);
             return;
         }
-        this.chipSection.setCssStyles({ display: '' });
+        applyStaticStyleClasses(this.chipSection, [], { display: '' });
 
         // Update toggle label to show active filter + tag count
         const toggleLabel = this.chipToggle.querySelector('.sl-nav-chip-toggle-label');
@@ -234,15 +238,11 @@ export class NavigatorView extends ItemView {
             this.chipToggle.removeClass('has-filter');
         }
 
-        const scheme = this.plugin.settings.colorScheme;
-        const tagColors = this.plugin.settings.tagColors || {};
-        const hslAdj = getPlotlineHSL(this.plugin.settings);
-
         // "All" row
         const allRow = this.chipRow.createDiv('sl-nav-plotline-item');
         if (!this.plotlineFilter) allRow.addClass('is-active');
         const allDot = allRow.createSpan('sl-nav-plotline-dot');
-        allDot.setCssStyles({ background: 'var(--text-faint)' });
+        applyStaticStyleClasses(allDot, [{ property: "background", className: "sl-generated-style-background-var-text-faint" }]);
         allRow.createSpan({ text: 'All', cls: 'sl-nav-plotline-name' });
         allRow.addEventListener('click', () => {
             this.plotlineFilter = null;
@@ -250,15 +250,16 @@ export class NavigatorView extends ItemView {
             this.renderList();
         });
 
-        for (let i = 0; i < tags.length; i++) {
-            const tag = tags[i];
-            const color = resolveTagColor(tag, i, scheme, tagColors, hslAdj);
+        for (const tag of tags) {
+            const color = this.plotlineColorResolver?.has(tag)
+                ? this.plotlineColorResolver.color(tag)
+                : 'var(--text-faint)';
 
             const row = this.chipRow.createDiv('sl-nav-plotline-item');
             if (this.plotlineFilter === tag) row.addClass('is-active');
 
             const dot = row.createSpan('sl-nav-plotline-dot');
-            dot.setCssStyles({ background: color });
+            applyStaticStyleClasses(dot, [], { background: color });
 
             row.createSpan({ text: tag, cls: 'sl-nav-plotline-name' });
 
@@ -281,10 +282,10 @@ export class NavigatorView extends ItemView {
 
         const chapters = this.sceneManager.queryService.getUniqueValues('chapter');
         if (chapters.length === 0) {
-            this.chapterSection.setCssStyles({ display: 'none' });
+            applyStaticStyleClasses(this.chapterSection, [{ property: "display", className: "sl-generated-style-display-none" }]);
             return;
         }
-        this.chapterSection.setCssStyles({ display: '' });
+        applyStaticStyleClasses(this.chapterSection, [], { display: '' });
 
         const toggleLabel = this.chapterToggle.querySelector('.sl-nav-chip-toggle-label');
         if (toggleLabel) {
@@ -473,13 +474,14 @@ export class NavigatorView extends ItemView {
 
     private renderSceneRow(parent: HTMLElement, scene: Scene): void {
         const row = parent.createDiv('sl-nav-row');
+        applyPlotlineStripe(row, scene.tags, this.plotlineColorResolver);
         const isPinned = this.pinnedScenes.has(scene.filePath);
         if (isPinned) row.addClass('is-pinned');
 
         // Status dot
         const dot = row.createSpan('sl-nav-status-dot');
         const statusCfg = resolveStatusCfg(scene.status || 'idea');
-        dot.setCssStyles({ background: statusCfg.color });
+        applyStaticStyleClasses(dot, [], { background: statusCfg.color });
         dot.setAttribute('aria-label', statusCfg.label);
 
         // Sequence number (if available)
@@ -504,7 +506,7 @@ export class NavigatorView extends ItemView {
         }
 
         // Click to open the scene file (or scroll in Manuscript view)
-        row.addEventListener('click', async () => {
+        row.addEventListener('click',  () => runAsyncCallback(async () => {
             // Check if the active main view is the Manuscript view
             const manuscriptLeaves = this.app.workspace.getLeavesOfType(MANUSCRIPT_VIEW_TYPE);
             const manuscriptView = manuscriptLeaves.length > 0
@@ -526,7 +528,7 @@ export class NavigatorView extends ItemView {
                     await this.app.workspace.getLeaf('tab').openFile(file, { state: { mode: 'source', source: false } });
                 }
             }
-        });
+        }));
 
         // Context menu
         row.addEventListener('contextmenu', (e) => {
@@ -683,11 +685,11 @@ export class NavigatorView extends ItemView {
         if (targetCount > 0) {
             const pct = Math.min(100, Math.round((totalCount / targetCount) * 100));
             const fill = this.progressBar.querySelector('.sl-nav-progress-fill') as HTMLElement;
-            if (fill) fill.setCssStyles({ width: `${pct}%` });
+            if (fill) applyStaticStyleClasses(fill, [], { width: `${pct}%` });
             this.progressLabel.textContent = `${this.formatWords(totalCount)} / ${this.formatWords(targetCount)} (${pct}%)`;
         } else {
             const fill = this.progressBar.querySelector('.sl-nav-progress-fill') as HTMLElement;
-            if (fill) fill.setCssStyles({ width: '0%' });
+            if (fill) applyStaticStyleClasses(fill, [{ property: "width", className: "sl-generated-style-width-0-41c78fc7" }]);
             const totalScenes = this.sceneManager.getAllScenes().filter(s => !s.corkboardNote && !s.inactive).length;
             this.progressLabel.textContent = `${this.formatWords(totalCount)} ${unit} · ${totalScenes} scenes`;
         }
@@ -708,4 +710,4 @@ export class NavigatorView extends ItemView {
         return this.plugin.settings.countUnit === 'chars' ? 'character' : 'word';
     }
 }
-/* eslint-enable @typescript-eslint/no-floating-promises, @typescript-eslint/no-misused-promises, @typescript-eslint/no-unnecessary-type-assertion -- end of file-wide suppression block opened at line 1 */
+/* eslint-enable @typescript-eslint/no-floating-promises, @typescript-eslint/no-unnecessary-type-assertion -- end of file-wide suppression block opened at line 1 */

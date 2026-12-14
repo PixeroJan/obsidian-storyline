@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-floating-promises, @typescript-eslint/no-misused-promises, @typescript-eslint/no-unused-vars -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
+/* eslint-disable @typescript-eslint/no-floating-promises -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
 import { Modal, App, Notice } from 'obsidian';
 import * as obsidian from 'obsidian';
 import { openConfirmModal } from './ConfirmModal';
@@ -9,10 +9,14 @@ import { SceneManager } from '../services/SceneManager';
 import type SceneCardsPlugin from '../main';
 import { renderTagPillInput, renderAutocompleteInput } from './InlineSuggest';
 import { AddFieldModal } from './AddFieldModal';
+import { renderRealizedByControl } from './RealizedByControl';
 import { UniversalFieldTemplate } from '../services/FieldTemplateService';
 import { parseActChapterInput, actChapterHasIllegalPathChars, isPrologueAct, isEpilogueAct, PROLOGUE_ACT, EPILOGUE_ACT } from '../utils/actChapter';
 import { Scene, SceneStatus, TIMELINE_MODES, TIMELINE_MODE_LABELS, TimelineMode, getStatusOrder, resolveStatusCfg } from '../models/Scene';
 import { parseSceneLocations } from '../services/MetadataParser';
+import { runAsyncCallback } from '../utils/asyncCallback';
+import { applyStaticStyleClasses } from '../utils/staticStyles';
+import { makePlotlineColorResolver } from '../utils/plotlineColor';
 
 /**
  * Scene inspector sidebar component
@@ -93,7 +97,7 @@ export class InspectorComponent {
         }
         this.currentScene = scene;
         this.render();
-        this.container.setCssStyles({ display: 'block' });
+        applyStaticStyleClasses(this.container, [{ property: "display", className: "sl-generated-style-display-block" }]);
     }
 
     /**
@@ -118,7 +122,7 @@ export class InspectorComponent {
         this.notesRenderGeneration++;
         this.clearMarkdownRenderComponent();
         this.clearSceneDraftRenderComponent();
-        this.container.setCssStyles({ display: 'none' });
+        applyStaticStyleClasses(this.container, [{ property: "display", className: "sl-generated-style-display-none" }]);
     }
 
     /**
@@ -151,31 +155,10 @@ export class InspectorComponent {
 
         // ── Shared input style helper ──
         const styleInput = (el: HTMLElement) => {
-            el.setCssStyles({
-                width: '100%',
-                marginTop: '4px',
-                padding: '4px 8px',
-                border: '1px solid var(--background-modifier-border)',
-                borderRadius: '4px',
-                background: 'var(--background-primary)',
-                color: 'var(--text-normal)',
-                font: 'inherit',
-                fontSize: '13px',
-                boxSizing: 'border-box',
-            });
+            applyStaticStyleClasses(el, [{ property: "width", className: "sl-generated-style-width-100" }, { property: "margin-top", className: "sl-generated-style-margin-top-4px" }, { property: "padding", className: "sl-generated-style-padding-4px-8px" }, { property: "border", className: "sl-generated-style-border-1px-solid-var-background-modifier-border" }, { property: "border-radius", className: "sl-generated-style-border-radius-4px" }, { property: "background", className: "sl-generated-style-background-var-background-primary" }, { property: "color", className: "sl-generated-style-color-var-text-normal" }, { property: "font", className: "sl-generated-style-font-inherit" }, { property: "font-size", className: "sl-generated-style-font-size-13px" }, { property: "box-sizing", className: "sl-generated-style-box-sizing-border-box" }]);
         };
         const styleSelect = (el: HTMLSelectElement) => {
-            el.setCssStyles({
-                width: '100%',
-                marginTop: '4px',
-                padding: '4px 8px',
-                border: '1px solid var(--background-modifier-border)',
-                borderRadius: '4px',
-                background: 'var(--background-primary)',
-                color: 'var(--text-normal)',
-                fontSize: '13px',
-                boxSizing: 'border-box',
-            });
+            applyStaticStyleClasses(el, [{ property: "width", className: "sl-generated-style-width-100" }, { property: "margin-top", className: "sl-generated-style-margin-top-4px" }, { property: "padding", className: "sl-generated-style-padding-4px-8px" }, { property: "border", className: "sl-generated-style-border-1px-solid-var-background-modifier-border" }, { property: "border-radius", className: "sl-generated-style-border-radius-4px" }, { property: "background", className: "sl-generated-style-background-var-background-primary" }, { property: "color", className: "sl-generated-style-color-var-text-normal" }, { property: "font-size", className: "sl-generated-style-font-size-13px" }, { property: "box-sizing", className: "sl-generated-style-box-sizing-border-box" }]);
         };
 
         // ── Title (editable) ──
@@ -185,18 +168,8 @@ export class InspectorComponent {
             attr: { type: 'text', placeholder: 'Scene title…' },
         });
         titleInput.value = scene.title || '';
-        titleInput.setCssStyles({
-            width: '100%',
-            fontSize: '16px',
-            fontWeight: '600',
-            padding: '4px 8px',
-            border: '1px solid var(--background-modifier-border)',
-            borderRadius: '4px',
-            background: 'var(--background-primary)',
-            color: 'var(--text-normal)',
-            boxSizing: 'border-box',
-        });
-        titleInput.addEventListener('change', async () => {
+        applyStaticStyleClasses(titleInput, [{ property: "width", className: "sl-generated-style-width-100" }, { property: "font-size", className: "sl-generated-style-font-size-16px" }, { property: "font-weight", className: "sl-generated-style-font-weight-600" }, { property: "padding", className: "sl-generated-style-padding-4px-8px" }, { property: "border", className: "sl-generated-style-border-1px-solid-var-background-modifier-border" }, { property: "border-radius", className: "sl-generated-style-border-radius-4px" }, { property: "background", className: "sl-generated-style-background-var-background-primary" }, { property: "color", className: "sl-generated-style-color-var-text-normal" }, { property: "box-sizing", className: "sl-generated-style-box-sizing-border-box" }]);
+        titleInput.addEventListener('change',  () => runAsyncCallback(async () => {
             const val = titleInput.value.trim();
             if (val && val !== scene.title) {
                 const oldTitle = scene.title;
@@ -211,7 +184,7 @@ export class InspectorComponent {
                     new Notice(`Updated ${updated} setup/payoff link${updated !== 1 ? 's' : ''}`);
                 }
             }
-        });
+        }));
 
         // ── Subtitle (optional) ──
         const subtitleInput = titleSection.createEl('input', {
@@ -220,20 +193,16 @@ export class InspectorComponent {
         });
         subtitleInput.value = scene.subtitle || '';
         styleInput(subtitleInput);
-        subtitleInput.setCssStyles({ fontStyle: 'italic' });
-        subtitleInput.addEventListener('change', async () => {
+        applyStaticStyleClasses(subtitleInput, [{ property: "font-style", className: "sl-generated-style-font-style-italic" }]);
+        subtitleInput.addEventListener('change',  () => runAsyncCallback(async () => {
             const val = subtitleInput.value.trim() || undefined;
             await this.sceneManager.updateScene(scene.filePath, { subtitle: val });
             scene.subtitle = val;
-        });
+        }));
 
         // ── Act / Chapter / Sequence row ──
-        const acRow = this.container.createDiv('inspector-section');
-        acRow.setCssStyles({
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr 1fr',
-            gap: '8px',
-        });
+        const acRow = this.container.createDiv('inspector-section sl-inspector-act-chapter-sequence-row');
+        applyStaticStyleClasses(acRow, [{ property: "display", className: "sl-generated-style-display-grid" }, { property: "gap", className: "sl-generated-style-gap-8px" }]);
 
         // Act
         const actGroup = acRow.createDiv();
@@ -244,7 +213,7 @@ export class InspectorComponent {
         const actInput = actGroup.createEl('input', { attr: { type: 'text', placeholder: '#' } });
         styleInput(actInput);
         actInput.value = scene.act !== undefined ? String(scene.act) : '';
-        actInput.addEventListener('change', async () => {
+        actInput.addEventListener('change',  () => runAsyncCallback(async () => {
             const val = parseActChapterInput(actInput.value);
             // Warn (don't block) if the value would create a folder name with
             // characters that are illegal on Windows. SceneManager sanitizes
@@ -258,7 +227,7 @@ export class InspectorComponent {
             // Update quick-select button states
             prologueBtn.classList.toggle('is-active', isPrologueAct(val));
             epilogueBtn.classList.toggle('is-active', isEpilogueAct(val));
-        });
+        }));
 
         // Prologue / Epilogue quick-select buttons
         const actQuickRow = actGroup.createDiv('sl-inspector-act-quick');
@@ -266,26 +235,26 @@ export class InspectorComponent {
             cls: `sl-inspector-act-quick-btn ${isPrologueAct(scene.act) ? 'is-active' : ''}`,
             text: 'Prologue',
         });
-        prologueBtn.addEventListener('click', async () => {
+        prologueBtn.addEventListener('click',  () => runAsyncCallback(async () => {
             const newVal = isPrologueAct(scene.act) ? undefined : PROLOGUE_ACT;
             actInput.value = newVal !== undefined ? String(newVal) : '';
             await this.sceneManager.updateScene(scene.filePath, { act: newVal });
             scene.act = newVal;
             prologueBtn.classList.toggle('is-active', isPrologueAct(newVal));
             epilogueBtn.classList.toggle('is-active', isEpilogueAct(newVal));
-        });
+        }));
         const epilogueBtn = actQuickRow.createEl('button', {
             cls: `sl-inspector-act-quick-btn ${isEpilogueAct(scene.act) ? 'is-active' : ''}`,
             text: 'Epilogue',
         });
-        epilogueBtn.addEventListener('click', async () => {
+        epilogueBtn.addEventListener('click',  () => runAsyncCallback(async () => {
             const newVal = isEpilogueAct(scene.act) ? undefined : EPILOGUE_ACT;
             actInput.value = newVal !== undefined ? String(newVal) : '';
             await this.sceneManager.updateScene(scene.filePath, { act: newVal });
             scene.act = newVal;
             prologueBtn.classList.toggle('is-active', isPrologueAct(newVal));
             epilogueBtn.classList.toggle('is-active', isEpilogueAct(newVal));
-        });
+        }));
 
         // Chapter
         const chGroup = acRow.createDiv();
@@ -293,14 +262,14 @@ export class InspectorComponent {
         const chInput = chGroup.createEl('input', { attr: { type: 'text', placeholder: '#' } });
         styleInput(chInput);
         chInput.value = scene.chapter !== undefined ? String(scene.chapter) : '';
-        chInput.addEventListener('change', async () => {
+        chInput.addEventListener('change',  () => runAsyncCallback(async () => {
             const val = parseActChapterInput(chInput.value);
             if (typeof val === 'string' && actChapterHasIllegalPathChars(val)) {
                 new Notice(`Chapter name contains characters that aren't allowed in folder names; they'll be replaced with "-".`);
             }
             await this.sceneManager.updateScene(scene.filePath, { chapter: val });
             scene.chapter = val;
-        });
+        }));
 
         // Sequence
         const seqGroup = acRow.createDiv();
@@ -308,23 +277,23 @@ export class InspectorComponent {
         const seqInput = seqGroup.createEl('input', { attr: { type: 'number', placeholder: '#' } });
         styleInput(seqInput);
         seqInput.value = scene.sequence !== undefined ? String(scene.sequence) : '';
-        seqInput.addEventListener('change', async () => {
+        seqInput.addEventListener('change',  () => runAsyncCallback(async () => {
             const val = seqInput.value.trim() ? Number(seqInput.value) : undefined;
             await this.sceneManager.updateScene(scene.filePath, { sequence: val });
             scene.sequence = val;
-        });
+        }));
 
         // ── Chronological Order ──
         const chronoSection = this.container.createDiv('inspector-section');
-        chronoSection.createSpan({ cls: 'inspector-label', text: 'Chronological Order: ' });
+        chronoSection.createSpan({ cls: 'inspector-label', text: 'Chronological order: ' });
         const chronoInput = chronoSection.createEl('input', { attr: { type: 'number', placeholder: 'Same as sequence if blank' } });
         styleInput(chronoInput);
         chronoInput.value = scene.chronologicalOrder !== undefined ? String(scene.chronologicalOrder) : '';
-        chronoInput.addEventListener('change', async () => {
+        chronoInput.addEventListener('change',  () => runAsyncCallback(async () => {
             const val = chronoInput.value.trim() ? Number(chronoInput.value) : undefined;
             await this.sceneManager.updateScene(scene.filePath, { chronologicalOrder: val });
             scene.chronologicalOrder = val;
-        });
+        }));
 
         // ── Status dropdown (custom with Lucide icons) ──
         const statusSection = this.container.createDiv('inspector-section');
@@ -343,7 +312,7 @@ export class InspectorComponent {
         obsidian.setIcon(btnChevron, 'chevron-down');
 
         const statusMenu = statusDropdown.createDiv('inspector-status-menu');
-        statusMenu.setCssStyles({ display: 'none' });
+        applyStaticStyleClasses(statusMenu, [{ property: "display", className: "sl-generated-style-display-none" }]);
 
         const statusValues = getStatusOrder();
         statusValues.forEach(s => {
@@ -356,7 +325,7 @@ export class InspectorComponent {
             item.createSpan({ text: cfg.label });
 
             item.addEventListener('click', () => {
-                statusMenu.setCssStyles({ display: 'none' });
+                applyStaticStyleClasses(statusMenu, [{ property: "display", className: "sl-generated-style-display-none" }]);
                 this.onStatusChange(scene, s);
             });
         });
@@ -364,13 +333,13 @@ export class InspectorComponent {
         statusButton.addEventListener('click', (e) => {
             e.stopPropagation();
             const isVisible = statusMenu.style.display !== 'none';
-            statusMenu.setCssStyles({ display: isVisible ? 'none' : 'block' });
+            applyStaticStyleClasses(statusMenu, [], { display: isVisible ? 'none' : 'block' });
         });
 
         // Close menu when clicking outside
         const closeMenu = (e: MouseEvent) => {
             if (!statusDropdown.contains(e.target as Node)) {
-                statusMenu.setCssStyles({ display: 'none' });
+                applyStaticStyleClasses(statusMenu, [{ property: "display", className: "sl-generated-style-display-none" }]);
                 activeDocument.removeEventListener('click', closeMenu);
             }
         };
@@ -386,18 +355,18 @@ export class InspectorComponent {
         inactiveLabel.createSpan({ text: 'Inactive scene' });
         inactiveSection.createDiv({
             cls: 'inspector-help-text',
-            text: 'Inactive scenes stay in the project but are hidden from Manuscript and exports by default.',
+            text: 'Inactive scenes stay in the project but are hidden from manuscript and exports by default.',
         });
-        inactiveCheckbox.addEventListener('change', async () => {
+        inactiveCheckbox.addEventListener('change',  () => runAsyncCallback(async () => {
             const inactive = inactiveCheckbox.checked;
             await this.sceneManager.updateScene(scene.filePath, { inactive });
             scene.inactive = inactive;
             this.onRefresh();
-        });
+        }));
 
         // ── POV (autocomplete input) ──
         const povSection = this.container.createDiv('inspector-section');
-        povSection.createSpan({ cls: 'inspector-label', text: 'POV: ' });
+        povSection.createSpan({ cls: 'inspector-label', text: 'PoV: ' });
         const povContainer = povSection.createDiv('inspector-pov-autocomplete');
         renderAutocompleteInput({
             container: povContainer,
@@ -415,10 +384,10 @@ export class InspectorComponent {
                 }
                 return this.sortByFrequency(Array.from(names.values()), 'character');
             },
-            onChange: async (val) => {
+            onChange:  (val) => runAsyncCallback(async () => {
                 await this.sceneManager.updateScene(scene.filePath, { pov: val });
                 scene.pov = val;
-            },
+            }),
             placeholder: 'Search characters…',
         });
 
@@ -442,10 +411,10 @@ export class InspectorComponent {
                 }
                 return this.sortByFrequency(Array.from(names.values()), 'character');
             },
-            onChange: async (values) => {
+            onChange:  (values) => runAsyncCallback(async () => {
                 await this.sceneManager.updateScene(scene.filePath, { characters: values });
                 scene.characters = values;
-            },
+            }),
             placeholder: 'Add character…',
             highlightValue: scene.pov,
             highlightLabel: '(POV)',
@@ -459,11 +428,11 @@ export class InspectorComponent {
             container: locContainer,
             values: parseSceneLocations(scene.location),
             getSuggestions: () => this.getLocationNames(),
-            onChange: async (values) => {
+            onChange:  (values) => runAsyncCallback(async () => {
                 const value = values.join(', ');
                 await this.sceneManager.updateScene(scene.filePath, { location: value || undefined });
                 scene.location = value || undefined;
-            },
+            }),
             placeholder: 'Search locations…',
             getDisplayLabel: this.getLocationDisplayLabel(),
         });
@@ -473,102 +442,89 @@ export class InspectorComponent {
 
         // ── Timeline Mode / Strand ──
         const tmRow = this.container.createDiv('inspector-section');
-        tmRow.setCssStyles({
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
-            gap: '8px',
-        });
+        applyStaticStyleClasses(tmRow, [{ property: "display", className: "sl-generated-style-display-grid" }, { property: "grid-template-columns", className: "sl-generated-style-grid-template-columns-1fr-1fr" }, { property: "gap", className: "sl-generated-style-gap-8px" }]);
 
         const tmGroup = tmRow.createDiv();
-        tmGroup.createSpan({ cls: 'inspector-label', text: 'Timeline Mode' });
+        tmGroup.createSpan({ cls: 'inspector-label', text: 'Timeline mode' });
         const tmSelect = tmGroup.createEl('select');
         styleSelect(tmSelect);
         for (const m of TIMELINE_MODES) {
             const opt = tmSelect.createEl('option', { text: TIMELINE_MODE_LABELS[m], value: m });
             if ((scene.timeline_mode || 'linear') === m) opt.selected = true;
         }
-        tmSelect.addEventListener('change', async () => {
+        tmSelect.addEventListener('change',  () => runAsyncCallback(async () => {
             const val = tmSelect.value as TimelineMode;
             await this.sceneManager.updateScene(scene.filePath, { timeline_mode: val });
             scene.timeline_mode = val;
-        });
+        }));
 
         const strandGroup = tmRow.createDiv();
         strandGroup.createSpan({ cls: 'inspector-label', text: 'Strand' });
         const strandInput = strandGroup.createEl('input', { attr: { type: 'text', placeholder: 'E.g. "1943", "outer"' } });
         styleInput(strandInput);
         strandInput.value = scene.timeline_strand || '';
-        strandInput.addEventListener('change', async () => {
+        strandInput.addEventListener('change',  () => runAsyncCallback(async () => {
             const val = strandInput.value.trim() || undefined;
             await this.sceneManager.updateScene(scene.filePath, { timeline_strand: val });
             scene.timeline_strand = val;
-        });
+        }));
 
         // ── Arc Point toggle ──
         const arcRow = this.container.createDiv('inspector-section');
         arcRow.addClass('inspector-arc-row');
+        const arcToggleId = `arc-anchor-toggle-${crypto.randomUUID()}`;
         const arcCheckbox = arcRow.createEl('input', {
-            attr: { type: 'checkbox', id: 'arc-anchor-toggle' },
+            attr: { type: 'checkbox', id: arcToggleId },
         });
         arcCheckbox.checked = !!scene.arcAnchor;
         arcCheckbox.addClass('inspector-arc-checkbox');
         const arcLabel = arcRow.createEl('label', {
-            attr: { for: 'arc-anchor-toggle' },
+            attr: { for: arcToggleId },
             text: 'Arc point',
         });
         arcLabel.addClass('inspector-arc-label');
-        arcCheckbox.addEventListener('change', async () => {
+        arcCheckbox.addEventListener('change',  () => runAsyncCallback(async () => {
             const val = arcCheckbox.checked;
             await this.sceneManager.updateScene(scene.filePath, { arcAnchor: val });
             scene.arcAnchor = val || undefined;
-        });
+        }));
+        renderRealizedByControl(this.container, this.plugin.app, this.sceneManager, scene, arcCheckbox, this.onRefresh);
 
         // ── Story Date / Time ──
         const dtRow = this.container.createDiv('inspector-section');
-        dtRow.setCssStyles({
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
-            gap: '8px',
-        });
+        applyStaticStyleClasses(dtRow, [{ property: "display", className: "sl-generated-style-display-grid" }, { property: "grid-template-columns", className: "sl-generated-style-grid-template-columns-1fr-1fr" }, { property: "gap", className: "sl-generated-style-gap-8px" }]);
 
         const dateGroup = dtRow.createDiv();
-        dateGroup.createSpan({ cls: 'inspector-label', text: 'Story Date' });
+        dateGroup.createSpan({ cls: 'inspector-label', text: 'Story date' });
         const dateInput = dateGroup.createEl('input', { attr: { type: 'text', placeholder: 'E.g. 2026-02-17, day 3' } });
         styleInput(dateInput);
         dateInput.value = scene.storyDate || scene.timeline || '';
-        dateInput.addEventListener('change', async () => {
+        dateInput.addEventListener('change',  () => runAsyncCallback(async () => {
             const val = dateInput.value.trim() || undefined;
             await this.sceneManager.updateScene(scene.filePath, { storyDate: val });
             scene.storyDate = val;
-        });
+        }));
 
         const timeGroup = dtRow.createDiv();
-        timeGroup.createSpan({ cls: 'inspector-label', text: 'Story Time' });
+        timeGroup.createSpan({ cls: 'inspector-label', text: 'Story time' });
         const timeInput = timeGroup.createEl('input', { attr: { type: 'text', placeholder: 'E.g. Morning, 14:00' } });
         styleInput(timeInput);
         timeInput.value = scene.storyTime || '';
-        timeInput.addEventListener('change', async () => {
+        timeInput.addEventListener('change',  () => runAsyncCallback(async () => {
             const val = timeInput.value.trim() || undefined;
             await this.sceneManager.updateScene(scene.filePath, { storyTime: val });
             scene.storyTime = val;
-        });
+        }));
 
         // ── Word count + Target ──
         const wcRow = this.container.createDiv('inspector-section');
-        wcRow.setCssStyles({
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
-            gap: '8px',
-        });
+        applyStaticStyleClasses(wcRow, [{ property: "display", className: "sl-generated-style-display-grid" }, { property: "grid-template-columns", className: "sl-generated-style-grid-template-columns-1fr-1fr" }, { property: "gap", className: "sl-generated-style-gap-8px" }]);
 
         const wcGroup = wcRow.createDiv();
         const useChars = this.plugin.settings.countUnit === 'chars';
         wcGroup.createSpan({ cls: 'inspector-label', text: useChars ? 'Characters' : 'Words' });
         const wcDisplay = wcGroup.createDiv();
-        wcDisplay.setCssStyles({
-            marginTop: '4px',
-            fontSize: '13px',
-        });
+        applyStaticStyleClasses(wcDisplay, [{ property: "margin-top", className: "sl-generated-style-margin-top-4px" }, { property: "font-size", className: "sl-generated-style-font-size-13px" }]);
         wcDisplay.textContent = String(useChars ? (scene.charcount || 0) : (scene.wordcount || 0));
 
         const targetGroup = wcRow.createDiv();
@@ -576,32 +532,30 @@ export class InspectorComponent {
         const targetInput = targetGroup.createEl('input', { attr: { type: 'number', placeholder: String(this.plugin.settings.defaultTargetWordCount || '') } });
         styleInput(targetInput);
         targetInput.value = scene.target_wordcount ? String(scene.target_wordcount) : '';
-        targetInput.addEventListener('change', async () => {
+        targetInput.addEventListener('change',  () => runAsyncCallback(async () => {
             const val = targetInput.value.trim() ? Number(targetInput.value) : undefined;
             await this.sceneManager.updateScene(scene.filePath, { target_wordcount: val });
             scene.target_wordcount = val;
-        });
+        }));
 
         // ── Tags / Plotlines (autocomplete tag-pill input) ──
         const tagSection = this.container.createDiv('inspector-section');
-        tagSection.createSpan({ cls: 'inspector-label', text: 'Plotlines / Tags:' });
+        tagSection.createSpan({ cls: 'inspector-label', text: 'Plotlines / tags:' });
         const tagPillContainer = tagSection.createDiv('inspector-chip-list');
-        tagPillContainer.setCssStyles({
-            marginTop: '4px',
-        });
+        applyStaticStyleClasses(tagPillContainer, [{ property: "margin-top", className: "sl-generated-style-margin-top-4px" }]);
 
-        const tagColors = this.plugin.settings.tagColors || {};
-        const scheme = this.plugin.settings.colorScheme;
         const allTagsSorted = this.sceneManager.queryService.getAllTags().sort();
+        const plotlineColors = makePlotlineColorResolver(this.plugin, 'inspector');
 
         renderTagPillInput({
             container: tagPillContainer,
             values: scene.tags || [],
             getSuggestions: () => allTagsSorted,
-            onChange: async (values) => {
+            getColor: tag => plotlineColors?.has(tag) ? plotlineColors.color(tag) : undefined,
+            onChange:  (values) => runAsyncCallback(async () => {
                 await this.sceneManager.updateScene(scene.filePath, { tags: values });
                 scene.tags = values;
-            },
+            }),
             placeholder: 'Add plotline…',
         });
 
@@ -619,22 +573,19 @@ export class InspectorComponent {
             });
             synInput.value = scene.synopsis || '';
             styleInput(synInput);
-            synInput.setCssStyles({
-                padding: '6px 8px',
-                resize: 'vertical',
-            });
-            synInput.addEventListener('change', async () => {
+            applyStaticStyleClasses(synInput, [{ property: "padding", className: "sl-generated-style-padding-6px-8px" }, { property: "resize", className: "sl-generated-style-resize-vertical" }]);
+            synInput.addEventListener('change',  () => runAsyncCallback(async () => {
                 const val = synInput.value.trim() || undefined;
                 await this.sceneManager.updateScene(scene.filePath, { synopsis: val });
                 scene.synopsis = val;
-            });
+            }));
         }
 
         // ── Scene Draft (body text — editable) ──
         {
             const descSection = this.container.createDiv('inspector-section');
             const draftHeader = descSection.createDiv('inspector-draft-header');
-            draftHeader.createSpan({ cls: 'inspector-label', text: 'Scene Draft:' });
+            draftHeader.createSpan({ cls: 'inspector-label', text: 'Scene draft:' });
             const previewToggle = draftHeader.createEl('button', {
                 cls: 'clickable-icon inspector-draft-preview-toggle',
                 attr: { type: 'button', title: 'Preview scene draft', 'aria-label': 'Preview scene draft' },
@@ -646,20 +597,17 @@ export class InspectorComponent {
             });
             descInput.value = scene.body || '';
             styleInput(descInput);
-            descInput.setCssStyles({
-                padding: '6px 8px',
-                resize: 'vertical',
-            });
+            applyStaticStyleClasses(descInput, [{ property: "padding", className: "sl-generated-style-padding-6px-8px" }, { property: "resize", className: "sl-generated-style-resize-vertical" }]);
             const draftPreview = descSection.createDiv('inspector-draft-preview markdown-rendered');
-            draftPreview.setCssStyles({ display: 'none' });
+            applyStaticStyleClasses(draftPreview, [{ property: "display", className: "sl-generated-style-display-none" }]);
 
             previewToggle.addEventListener('click', () => {
                 const previewIsVisible = draftPreview.style.display !== 'none';
                 if (previewIsVisible) {
                     this.clearSceneDraftRenderComponent();
                     draftPreview.empty();
-                    draftPreview.setCssStyles({ display: 'none' });
-                    descInput.setCssStyles({ display: '' });
+                    applyStaticStyleClasses(draftPreview, [{ property: "display", className: "sl-generated-style-display-none" }]);
+                    applyStaticStyleClasses(descInput, [], { display: '' });
                     previewToggle.title = 'Preview scene draft';
                     previewToggle.setAttribute('aria-label', 'Preview scene draft');
                     obsidian.setIcon(previewToggle, 'eye');
@@ -667,19 +615,19 @@ export class InspectorComponent {
                     return;
                 }
 
-                descInput.setCssStyles({ display: 'none' });
-                draftPreview.setCssStyles({ display: 'block' });
+                applyStaticStyleClasses(descInput, [{ property: "display", className: "sl-generated-style-display-none" }]);
+                applyStaticStyleClasses(draftPreview, [{ property: "display", className: "sl-generated-style-display-block" }]);
                 previewToggle.title = 'Edit scene draft';
                 previewToggle.setAttribute('aria-label', 'Edit scene draft');
                 obsidian.setIcon(previewToggle, 'pencil');
                 void this.renderSceneDraftPreview(draftPreview, descInput.value, scene);
             });
 
-            descInput.addEventListener('change', async () => {
+            descInput.addEventListener('change',  () => runAsyncCallback(async () => {
                 const val = descInput.value;
                 await this.sceneManager.updateScene(scene.filePath, { body: val });
                 scene.body = val;
-            });
+            }));
         }
 
         // ── Detected in text (LinkScanner results) ──
@@ -694,15 +642,12 @@ export class InspectorComponent {
         });
         conflictInput.value = scene.conflict || '';
         styleInput(conflictInput);
-        conflictInput.setCssStyles({
-            padding: '6px 8px',
-            resize: 'vertical',
-        });
-        conflictInput.addEventListener('change', async () => {
+        applyStaticStyleClasses(conflictInput, [{ property: "padding", className: "sl-generated-style-padding-6px-8px" }, { property: "resize", className: "sl-generated-style-resize-vertical" }]);
+        conflictInput.addEventListener('change',  () => runAsyncCallback(async () => {
             const val = conflictInput.value.trim() || undefined;
             await this.sceneManager.updateScene(scene.filePath, { conflict: val });
             scene.conflict = val;
-        });
+        }));
 
         // ── Emotion (editable) ──
         const emotionSection = this.container.createDiv('inspector-section');
@@ -713,11 +658,11 @@ export class InspectorComponent {
         });
         emotionInput.value = scene.emotion || '';
         styleInput(emotionInput);
-        emotionInput.addEventListener('change', async () => {
+        emotionInput.addEventListener('change',  () => runAsyncCallback(async () => {
             const val = emotionInput.value.trim() || undefined;
             await this.sceneManager.updateScene(scene.filePath, { emotion: val });
             scene.emotion = val;
-        });
+        }));
 
         // Intensity slider (always shown, editable)
         const intensitySection = this.container.createDiv('inspector-section inspector-intensity');
@@ -743,10 +688,10 @@ export class InspectorComponent {
             valueLabel.className = 'inspector-intensity-value ' +
                 (val > 0 ? 'intensity-positive' : val < 0 ? 'intensity-negative' : 'intensity-neutral');
         });
-        slider.addEventListener('change', async () => {
+        slider.addEventListener('change',  () => runAsyncCallback(async () => {
             const val = Number(slider.value);
             await this.sceneManager.updateScene(scene.filePath, { intensity: val });
-        });
+        }));
         // Set initial color class
         const initVal = scene.intensity ?? 0;
         valueLabel.className = 'inspector-intensity-value ' +
@@ -812,7 +757,7 @@ export class InspectorComponent {
 
         const section = this.container.createDiv('inspector-section inspector-universal-fields');
         const header = section.createDiv('inspector-universal-header');
-        header.createSpan({ cls: 'inspector-label', text: 'Custom Fields' });
+        header.createSpan({ cls: 'inspector-label', text: 'Custom fields' });
 
         const addBtn = header.createEl('button', {
             cls: 'inspector-universal-add-btn clickable-icon',
@@ -824,12 +769,12 @@ export class InspectorComponent {
                 this.plugin.app,
                 'Scene',
                 null,
-                async (template) => {
+                 (template) => runAsyncCallback(async () => {
                     template.category = 'scene';
                     await this.plugin.fieldTemplates.add(template);
                     const fresh = this.sceneManager.getAllScenes().find(s => s.filePath === scene.filePath);
                     if (fresh) this.show(fresh);
-                },
+                }),
                 undefined,
                 ['Scene'],
             );
@@ -875,16 +820,16 @@ export class InspectorComponent {
                 this.plugin.app,
                 tpl.section,
                 tpl,
-                async (updated) => {
+                 (updated) => runAsyncCallback(async () => {
                     await this.plugin.fieldTemplates.update(tpl.id, updated);
                     const fresh = this.sceneManager.getAllScenes().find(s => s.filePath === scene.filePath);
                     if (fresh) this.show(fresh);
-                },
-                async () => {
+                }),
+                 () => runAsyncCallback(async () => {
                     await this.plugin.fieldTemplates.remove(tpl.id);
                     const fresh = this.sceneManager.getAllScenes().find(s => s.filePath === scene.filePath);
                     if (fresh) this.show(fresh);
-                },
+                }),
                 ['Scene'],
             );
             modal.open();
@@ -896,10 +841,10 @@ export class InspectorComponent {
                 attr: { placeholder: tpl.placeholder || '', rows: '4' },
             });
             ta.value = String(value);
-            ta.addEventListener('change', async () => {
+            ta.addEventListener('change',  () => runAsyncCallback(async () => {
                 scene.universalFields![tpl.id] = ta.value.trim() || '';
                 await this.sceneManager.updateScene(scene.filePath, { universalFields: { ...scene.universalFields } });
-            });
+            }));
         } else if (tpl.type === 'dropdown') {
             const sel = row.createEl('select', { cls: 'inspector-universal-select' });
             sel.createEl('option', { text: tpl.placeholder || '— Select —', value: '' });
@@ -907,10 +852,10 @@ export class InspectorComponent {
                 const o = sel.createEl('option', { text: opt, value: opt });
                 if (value === opt) o.selected = true;
             }
-            sel.addEventListener('change', async () => {
+            sel.addEventListener('change',  () => runAsyncCallback(async () => {
                 scene.universalFields![tpl.id] = sel.value;
                 await this.sceneManager.updateScene(scene.filePath, { universalFields: { ...scene.universalFields } });
-            });
+            }));
         } else if (tpl.type === 'multi-select') {
             const raw = scene.universalFields[tpl.id];
             const selected: string[] = Array.isArray(raw) ? [...raw] : (typeof raw === 'string' && raw ? [raw] : []);
@@ -924,13 +869,13 @@ export class InspectorComponent {
                     const pill = pillsEl.createSpan({ cls: 'story-line-chip' });
                     pill.createSpan({ text: item });
                     const x = pill.createSpan({ cls: 'inspector-sp-remove', text: '×' });
-                    x.addEventListener('click', async () => {
+                    x.addEventListener('click',  () => runAsyncCallback(async () => {
                         const idx = selected.indexOf(item);
                         if (idx >= 0) selected.splice(idx, 1);
                         scene.universalFields![tpl.id] = [...selected];
                         await this.sceneManager.updateScene(scene.filePath, { universalFields: { ...scene.universalFields } });
                         renderPills();
-                    });
+                    }));
                 }
             };
             renderPills();
@@ -941,7 +886,7 @@ export class InspectorComponent {
                 type: 'text',
                 attr: { placeholder: tpl.placeholder || 'Type to add…' },
             });
-            msInput.addEventListener('keydown', async (e: KeyboardEvent) => {
+            msInput.addEventListener('keydown',  (e: KeyboardEvent) => runAsyncCallback(async () => {
                 if (e.key === 'Enter' && msInput.value.trim()) {
                     e.preventDefault();
                     const val = msInput.value.trim();
@@ -953,7 +898,7 @@ export class InspectorComponent {
                     }
                     msInput.value = '';
                 }
-            });
+            }));
         } else if (tpl.type === 'checkbox') {
             const checked = rawValue === true || rawValue === 'true' || rawValue === 'yes';
             const wrap = row.createDiv('inspector-universal-checkbox-wrap');
@@ -962,10 +907,10 @@ export class InspectorComponent {
                 type: 'checkbox',
             });
             cb.checked = checked;
-            cb.addEventListener('change', async () => {
+            cb.addEventListener('change',  () => runAsyncCallback(async () => {
                 scene.universalFields![tpl.id] = cb.checked;
                 await this.sceneManager.updateScene(scene.filePath, { universalFields: { ...scene.universalFields } });
-            });
+            }));
         } else if (tpl.type === 'number') {
             const input = row.createEl('input', {
                 cls: 'inspector-universal-input',
@@ -973,12 +918,12 @@ export class InspectorComponent {
                 attr: { placeholder: tpl.placeholder || '', step: 'any' },
             });
             input.value = value;
-            input.addEventListener('input', async () => {
+            input.addEventListener('input',  () => runAsyncCallback(async () => {
                 const parsed = input.value.trim() === '' ? undefined : Number(input.value);
                 if (parsed === undefined || !Number.isFinite(parsed)) delete scene.universalFields![tpl.id];
                 else scene.universalFields![tpl.id] = parsed;
                 await this.sceneManager.updateScene(scene.filePath, { universalFields: { ...scene.universalFields } });
-            });
+            }));
         } else {
             // Default: text input
             const input = row.createEl('input', {
@@ -987,10 +932,10 @@ export class InspectorComponent {
                 attr: { placeholder: tpl.placeholder || '' },
             });
             input.value = String(value);
-            input.addEventListener('change', async () => {
+            input.addEventListener('change',  () => runAsyncCallback(async () => {
                 scene.universalFields![tpl.id] = input.value.trim();
                 await this.sceneManager.updateScene(scene.filePath, { universalFields: { ...scene.universalFields } });
-            });
+            }));
         }
     }
 
@@ -1018,7 +963,7 @@ export class InspectorComponent {
      */
     private renderSetupPayoff(scene: Scene): void {
         const section = this.container.createDiv('inspector-section inspector-setup-payoff');
-        section.createSpan({ cls: 'inspector-label', text: 'Setup / Payoff:' });
+        section.createSpan({ cls: 'inspector-label', text: 'Setup / payoff:' });
 
         const allScenes = this.sceneManager.getAllScenes();
         const allSceneTitles = allScenes
@@ -1037,7 +982,7 @@ export class InspectorComponent {
             container: payoffContainer,
             values: scene.payoff_scenes || [],
             getSuggestions: () => allSceneTitles,
-            onChange: async (values) => {
+            onChange:  (values) => runAsyncCallback(async () => {
                 const oldValues = scene.payoff_scenes || [];
                 await this.sceneManager.updateScene(scene.filePath, { payoff_scenes: values });
 
@@ -1066,7 +1011,7 @@ export class InspectorComponent {
                     }
                 }
                 this.onRefresh();
-            },
+            }),
             placeholder: 'Search scenes…',
         });
 
@@ -1087,7 +1032,7 @@ export class InspectorComponent {
             container: setupContainer,
             values: scene.setup_scenes || [],
             getSuggestions: () => allSceneTitles,
-            onChange: async (values) => {
+            onChange:  (values) => runAsyncCallback(async () => {
                 const oldValues = scene.setup_scenes || [];
                 await this.sceneManager.updateScene(scene.filePath, { setup_scenes: values });
 
@@ -1116,7 +1061,7 @@ export class InspectorComponent {
                     }
                 }
                 this.onRefresh();
-            },
+            }),
             placeholder: 'Search scenes…',
         });
 
@@ -1158,11 +1103,7 @@ export class InspectorComponent {
 
             const section = this.container.createDiv('inspector-section');
             const labelRow = section.createDiv();
-            labelRow.setCssStyles({
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-            });
+            applyStaticStyleClasses(labelRow, [{ property: "display", className: "sl-generated-style-display-flex" }, { property: "align-items", className: "sl-generated-style-align-items-center" }, { property: "gap", className: "sl-generated-style-gap-4px" }]);
             const iconEl = labelRow.createSpan();
             obsidian.setIcon(iconEl, catDef.icon);
             labelRow.createSpan({ cls: 'inspector-label', text: `${catDef.label}:` });
@@ -1174,11 +1115,11 @@ export class InspectorComponent {
                 container: pillContainer,
                 values: currentLinks,
                 getSuggestions: () => codexMgr.getEntries(catId).map(e => e.name),
-                onChange: async (values) => {
+                onChange:  (values) => runAsyncCallback(async () => {
                     if (!scene.codexLinks) scene.codexLinks = {};
                     scene.codexLinks[catId] = values;
                     await this.sceneManager.updateScene(scene.filePath, { codexLinks: scene.codexLinks });
-                },
+                }),
                 placeholder: `Add ${catDef.label.toLowerCase()}…`,
             });
         }
@@ -1352,7 +1293,7 @@ export class InspectorComponent {
         const labelRow = section.createDiv('inspector-notes-header');
         const icon = labelRow.createSpan();
         obsidian.setIcon(icon, 'message-square');
-        labelRow.createSpan({ cls: 'inspector-label', text: ' Notes / Comments' });
+        labelRow.createSpan({ cls: 'inspector-label', text: ' Notes / comments' });
 
         // "Open notes file" button — creates/opens an external .md file
         const openFileBtn = labelRow.createEl('button', {
@@ -1360,9 +1301,9 @@ export class InspectorComponent {
             attr: { title: 'Open as separate notes file', 'aria-label': 'Open notes file' },
         });
         obsidian.setIcon(openFileBtn, 'file-text');
-        openFileBtn.addEventListener('click', async () => {
+        openFileBtn.addEventListener('click',  () => runAsyncCallback(async () => {
             await this.sceneManager.openSceneNotes(scene);
-        });
+        }));
 
         const notesContainer = section.createDiv('inspector-notes-container');
         void this.renderInspectorNotesLive(notesContainer, scene);
@@ -1436,7 +1377,7 @@ export class InspectorComponent {
         // Interactive checkboxes
         previewEl.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
             const checkbox = cb as HTMLInputElement;
-            checkbox.addEventListener('click', async (e) => {
+            checkbox.addEventListener('click',  (e) => runAsyncCallback(async () => {
                 e.preventDefault();
                 e.stopPropagation();
                 const checked = checkbox.checked;
@@ -1462,7 +1403,7 @@ export class InspectorComponent {
                     await this.sceneManager.writeSceneNotes(scene, newNotes ? `${newNotes}\n` : '');
                     void this.renderInspectorNotesLive(container, scene);
                 }
-            });
+            }));
         });
     }
 
@@ -1488,14 +1429,14 @@ export class InspectorComponent {
         window.requestAnimationFrame(() => textarea.focus());
 
         // Save on blur → return to live preview
-        textarea.addEventListener('blur', async () => {
+        textarea.addEventListener('blur',  () => runAsyncCallback(async () => {
             const val = textarea.value;
             const trimmed = val.trim();
             await this.sceneManager.updateScene(scene.filePath, { notes: trimmed || undefined });
             scene.notes = trimmed || undefined;
             await this.sceneManager.writeSceneNotes(scene, trimmed ? `${trimmed}\n` : '');
             void this.renderInspectorNotesLive(container, scene);
-        });
+        }));
 
         // Escape to finish editing
         textarea.addEventListener('keydown', (e) => {
@@ -1582,7 +1523,7 @@ export class InspectorComponent {
                     attr: { title: 'Open snapshot in a new tab (compare)' },
                 });
                 obsidian.setIcon(viewBtn, 'file-text');
-                viewBtn.addEventListener('click', async () => {
+                viewBtn.addEventListener('click',  () => runAsyncCallback(async () => {
                     const file = this.plugin.app.vault.getAbstractFileByPath(snap.filePath);
                     if (file instanceof obsidian.TFile) {
                         const leaf = this.plugin.app.workspace.getLeaf('tab');
@@ -1590,7 +1531,7 @@ export class InspectorComponent {
                     } else {
                         new obsidian.Notice('Snapshot file not found.');
                     }
-                });
+                }));
 
                 const restoreBtn = btns.createEl('button', {
                     cls: 'clickable-icon',
@@ -1616,19 +1557,19 @@ export class InspectorComponent {
                     attr: { title: 'Delete snapshot' },
                 });
                 obsidian.setIcon(delBtn, 'trash-2');
-                delBtn.addEventListener('click', async () => {
+                delBtn.addEventListener('click',  () => runAsyncCallback(async () => {
                     await mgr.deleteSnapshot(snap.filePath);
                     await loadList();
-                });
+                }));
             }
         };
 
         saveBtn.addEventListener('click', () => {
             // Prompt for label
-            const modal = new SnapshotLabelModal(this.plugin.app, async (label) => {
+            const modal = new SnapshotLabelModal(this.plugin.app,  (label) => runAsyncCallback(async () => {
                 await mgr.saveSnapshot(scene.filePath, label);
                 await loadList();
-            });
+            }));
             modal.open();
         });
 
@@ -1710,18 +1651,11 @@ class SnapshotLabelModal extends Modal {
             attr: { type: 'text', placeholder: 'Snapshot label…' },
             cls: 'snapshot-label-input',
         });
-        input.setCssStyles({
-            width: '100%',
-            marginBottom: '12px',
-        });
+        applyStaticStyleClasses(input, [{ property: "width", className: "sl-generated-style-width-100" }, { property: "margin-bottom", className: "sl-generated-style-margin-bottom-12px" }]);
         window.setTimeout(() => input.focus(), 50);
 
         const btnRow = contentEl.createDiv({ cls: 'snapshot-label-btns' });
-        btnRow.setCssStyles({
-            display: 'flex',
-            gap: '8px',
-            justifyContent: 'flex-end',
-        });
+        applyStaticStyleClasses(btnRow, [{ property: "display", className: "sl-generated-style-display-flex" }, { property: "gap", className: "sl-generated-style-gap-8px" }, { property: "justify-content", className: "sl-generated-style-justify-content-flex-end" }]);
 
         const cancelBtn = btnRow.createEl('button', { text: 'Cancel' });
         cancelBtn.addEventListener('click', () => this.close());
@@ -1742,4 +1676,4 @@ class SnapshotLabelModal extends Modal {
         this.contentEl.empty();
     }
 }
-/* eslint-enable @typescript-eslint/no-floating-promises, @typescript-eslint/no-misused-promises, @typescript-eslint/no-unused-vars -- end of file-wide suppression block opened at line 1 */
+/* eslint-enable @typescript-eslint/no-floating-promises -- end of file-wide suppression block opened at line 1 */

@@ -1,8 +1,10 @@
-/* eslint-disable @typescript-eslint/no-misused-promises -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
+ 
 import * as obsidian from 'obsidian';
 import type SceneCardsPlugin from '../main';
 import { pickImage } from './ImagePicker';
 import { attachTooltip } from './Tooltip';
+import { runAsyncCallback } from '../utils/asyncCallback';
+import { applyStaticStyleClasses } from '../utils/staticStyles';
 
 /**
  * Renders a project selector dropdown into a toolbar container.
@@ -32,7 +34,7 @@ export function renderProjectSelector(
     if (active) {
         const coverEl = wrapper.createDiv({ cls: 'project-selector-cover' });
         attachTooltip(coverEl, 'Click to set cover image');
-        coverEl.setCssStyles({ cursor: 'pointer' });
+        applyStaticStyleClasses(coverEl, [{ property: "cursor", className: "sl-generated-style-cursor-pointer" }]);
 
         if (active.coverImage) {
             const resourcePath = plugin.app.vault.adapter.getResourcePath(active.coverImage);
@@ -48,14 +50,14 @@ export function renderProjectSelector(
             obsidian.setIcon(placeholder, 'image');
         }
 
-        coverEl.addEventListener('click', async () => {
+        coverEl.addEventListener('click',  () => runAsyncCallback(async () => {
             const sceneFolder = plugin.sceneManager.getSceneFolder();
             const result = await pickImage(plugin.app, sceneFolder, active.coverImage);
             if (result === undefined) return; // cancelled
             active.coverImage = result || undefined;
             await plugin.sceneManager.saveProjectFrontmatter(active);
             onSwitch(); // re-render toolbar
-        });
+        }));
     }
 
     if (projects.length <= 1 && active) {
@@ -88,14 +90,14 @@ export function renderProjectSelector(
         }
     }
 
-    select.addEventListener('change', async () => {
+    select.addEventListener('change',  () => runAsyncCallback(async () => {
         const selectedPath = select.value;
         const selectedProject = projects.find(p => p.filePath === selectedPath);
         if (selectedProject) {
             await plugin.sceneManager.setActiveProject(selectedProject);
             onSwitch();
         }
-    });
+    }));
 
     // "New project" button
     const newBtn = wrapper.createEl('button', {
@@ -111,4 +113,4 @@ export function renderProjectSelector(
 
     return wrapper;
 }
-/* eslint-enable @typescript-eslint/no-misused-promises -- end of file-wide suppression block opened at line 1 */
+ 

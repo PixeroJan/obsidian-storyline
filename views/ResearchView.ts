@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-floating-promises, @typescript-eslint/no-misused-promises -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
+/* eslint-disable @typescript-eslint/no-floating-promises -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; floating promises are intentional in DOM/event handlers; matching enable at end of file */
 import { ItemView, WorkspaceLeaf, TFile, Notice, Modal, Setting, FuzzySuggestModal } from 'obsidian';
 import * as obsidian from 'obsidian';
 import type SceneCardsPlugin from '../main';
@@ -10,6 +10,8 @@ import { pickImage, resolveImagePath } from '../components/ImagePicker';
 import { tokenizeWords, isScriptioContinuaLocale, DEFAULT_STORYLINE_LOCALE, type StoryLineLocale } from '../utils/locale';
 import { getVaultFiles } from '../utils/vault';
 import { parseSceneLocations } from '../services/MetadataParser';
+import { runAsyncCallback } from '../utils/asyncCallback';
+import { applyStaticStyleClasses } from '../utils/staticStyles';
 
 /**
  * ResearchView — a right-sidebar panel for browsing, searching,
@@ -314,13 +316,7 @@ export class ResearchView extends ItemView {
                     try {
                         const imgSrc = resolveImagePath(this.app, imgPath, this.plugin.sceneManager.getSceneFolder());
                         const img = imagePreviewEl.createEl('img', { attr: { src: imgSrc, alt: post.title } });
-                        img.setCssStyles({
-                            maxWidth: '100%',
-                            maxHeight: '250px',
-                            borderRadius: '6px',
-                            objectFit: 'contain',
-                            border: '1px solid var(--background-modifier-border)',
-                        });
+                        applyStaticStyleClasses(img, [{ property: "max-width", className: "sl-generated-style-max-width-100" }, { property: "max-height", className: "sl-generated-style-max-height-250px" }, { property: "border-radius", className: "sl-generated-style-border-radius-6px" }, { property: "object-fit", className: "sl-generated-style-object-fit-contain" }, { property: "border", className: "sl-generated-style-border-1px-solid-var-background-modifier-border" }]);
                         img.onerror = () => {
                             img.remove();
                             imagePreviewEl.createDiv({ cls: 'sl-research-image-not-found', text: 'Image not found in vault' });
@@ -396,30 +392,30 @@ export class ResearchView extends ItemView {
                     cls: 'sl-research-action-btn',
                     text: post.resolved ? 'Reopen' : 'Resolve',
                 });
-                resolveBtn.addEventListener('click', async (e) => {
+                resolveBtn.addEventListener('click',  (e) => runAsyncCallback(async () => {
                     e.stopPropagation();
                     await this.manager.updatePost(post.filePath, { resolved: !post.resolved });
                     this.refresh();
-                });
+                }));
             }
 
             // Delete or Unlink
             if (post.isLinked) {
                 const unlinkBtn = actions.createEl('button', { cls: 'sl-research-action-btn mod-destructive', text: 'Unlink' });
-                unlinkBtn.addEventListener('click', async (e) => {
+                unlinkBtn.addEventListener('click',  (e) => runAsyncCallback(async () => {
                     e.stopPropagation();
                     await this.manager.unlinkNote(post.filePath);
                     this.expandedPost = null;
                     this.refresh();
-                });
+                }));
             } else {
                 const delBtn = actions.createEl('button', { cls: 'sl-research-action-btn mod-destructive', text: 'Delete' });
-                delBtn.addEventListener('click', async (e) => {
+                delBtn.addEventListener('click',  (e) => runAsyncCallback(async () => {
                     e.stopPropagation();
                     await this.manager.deletePost(post.filePath);
                     this.expandedPost = null;
                     this.refresh();
-                });
+                }));
             }
         }
     }
@@ -470,11 +466,11 @@ export class ResearchView extends ItemView {
             return true;
         });
 
-        const picker = new VaultNotePickerModal(this.app, candidates, async (file) => {
+        const picker = new VaultNotePickerModal(this.app, candidates,  (file) => runAsyncCallback(async () => {
             await this.manager.linkNote(file.path);
             this.refresh();
             new Notice(`Linked "${file.basename}" to Research`);
-        });
+        }));
         picker.open();
     }
 
@@ -540,13 +536,7 @@ export class ResearchView extends ItemView {
                     try {
                         const imgSrc = resolveImagePath(this.app, imagePath, this.plugin.sceneManager.getSceneFolder());
                         const img = previewEl.createEl('img', { attr: { src: imgSrc } });
-                        img.setCssStyles({
-                            maxWidth: '120px',
-                            maxHeight: '80px',
-                            borderRadius: '4px',
-                            objectFit: 'cover',
-                            border: '1px solid var(--background-modifier-border)',
-                        });
+                        applyStaticStyleClasses(img, [{ property: "max-width", className: "sl-generated-style-max-width-120px" }, { property: "max-height", className: "sl-generated-style-max-height-80px" }, { property: "border-radius", className: "sl-generated-style-border-radius-4px" }, { property: "object-fit", className: "sl-generated-style-object-fit-cover" }, { property: "border", className: "sl-generated-style-border-1px-solid-var-background-modifier-border" }]);
                         img.onerror = () => { img.remove(); previewEl.setText('Image not found'); };
                     } catch { previewEl.setText('Image not found'); }
                 }
@@ -583,7 +573,7 @@ export class ResearchView extends ItemView {
                         text.setPlaceholder('Optional notes about this image…')
                             .setValue(body).onChange(v => { body = v; });
                         text.inputEl.rows = 3;
-                        text.inputEl.setCssStyles({ width: '100%' });
+                        applyStaticStyleClasses(text.inputEl, [{ property: "width", className: "sl-generated-style-width-100" }]);
                     });
             }
 
@@ -597,7 +587,7 @@ export class ResearchView extends ItemView {
                                 : 'Your research notes…'
                         ).setValue(body).onChange(v => { body = v; });
                         text.inputEl.rows = 6;
-                        text.inputEl.setCssStyles({ width: '100%' });
+                        applyStaticStyleClasses(text.inputEl, [{ property: "width", className: "sl-generated-style-width-100" }]);
                     });
             }
         };
@@ -627,7 +617,7 @@ export class ResearchView extends ItemView {
 
         const btnRow = modal.contentEl.createDiv('sl-research-modal-buttons');
         const saveBtn = btnRow.createEl('button', { cls: 'mod-cta', text: 'Create' });
-        saveBtn.addEventListener('click', async () => {
+        saveBtn.addEventListener('click',  () => runAsyncCallback(async () => {
             if (!title.trim()) {
                 new Notice('Title is required');
                 return;
@@ -647,7 +637,7 @@ export class ResearchView extends ItemView {
             modal.close();
             this.refresh();
             new Notice(`Research post "${title.trim()}" created`);
-        });
+        }));
         const cancelBtn = btnRow.createEl('button', { text: 'Cancel' });
         cancelBtn.addEventListener('click', () => modal.close());
 
@@ -705,13 +695,7 @@ export class ResearchView extends ItemView {
                 try {
                     const imgSrc = resolveImagePath(this.app, imagePath, this.plugin.sceneManager.getSceneFolder());
                     const img = previewEl.createEl('img', { attr: { src: imgSrc } });
-                    img.setCssStyles({
-                        maxWidth: '120px',
-                        maxHeight: '80px',
-                        borderRadius: '4px',
-                        objectFit: 'cover',
-                        border: '1px solid var(--background-modifier-border)',
-                    });
+                    applyStaticStyleClasses(img, [{ property: "max-width", className: "sl-generated-style-max-width-120px" }, { property: "max-height", className: "sl-generated-style-max-height-80px" }, { property: "border-radius", className: "sl-generated-style-border-radius-4px" }, { property: "object-fit", className: "sl-generated-style-object-fit-cover" }, { property: "border", className: "sl-generated-style-border-1px-solid-var-background-modifier-border" }]);
                     img.onerror = () => { img.remove(); previewEl.setText('Image not found'); };
                 } catch { previewEl.setText('Image not found'); }
             }
@@ -734,7 +718,7 @@ export class ResearchView extends ItemView {
 
         const btnRow = modal.contentEl.createDiv('sl-research-modal-buttons');
         const saveBtn = btnRow.createEl('button', { cls: 'mod-cta', text: 'Save' });
-        saveBtn.addEventListener('click', async () => {
+        saveBtn.addEventListener('click',  () => runAsyncCallback(async () => {
             if (!title.trim()) {
                 new Notice('Title is required');
                 return;
@@ -768,7 +752,7 @@ export class ResearchView extends ItemView {
 
             modal.close();
             this.refresh();
-        });
+        }));
         const cancelBtn2 = btnRow.createEl('button', { text: 'Cancel' });
         cancelBtn2.addEventListener('click', () => modal.close());
 
@@ -800,4 +784,4 @@ class VaultNotePickerModal extends FuzzySuggestModal<TFile> {
         this.onSelect(item);
     }
 }
-/* eslint-enable @typescript-eslint/no-floating-promises, @typescript-eslint/no-misused-promises -- end of file-wide suppression block opened at line 1 */
+/* eslint-enable @typescript-eslint/no-floating-promises -- end of file-wide suppression block opened at line 1 */

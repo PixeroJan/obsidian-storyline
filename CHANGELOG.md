@@ -1,3 +1,4 @@
+-**Series progress in Stats** *(#356)* - See combined series totals and each book's scenes, structure, status, and word-goal progress in a section below Project Overview. Use **Open book** to switch to a book; the separate Series tab is no longer needed.
 # StoryLine Changelog
 
 ## Support StoryLine
@@ -5,6 +6,26 @@
 If StoryLine helps your writing, please consider buying me a coffee. Donations keep the plugin actively maintained.
 
 [![Donate with PayPal](https://www.paypalobjects.com/en_US/i/btn/btn_donate_LG.gif)](https://www.paypal.com/donate?hosted_button_id=A2N2LE7EUBL3A)
+
+## Version 1.11.20
+
+### Bug Fixes
+
+- **Arc Point labels** *(#354)* - Clicking an Arc Point label now changes the scene shown beside it, even when several scene panes are open.
+- **Board and Plotlines controls** *(Discussion #359)* - Empty boards now explain what to do next, and Plotlines controls stay reachable in narrow panes.
+- **Research in series** - New research notes are shared by every book in a series, while older notes remain available where they were saved.
+- **Series categories** - Adding a book to a series no longer makes its shared categories disappear.
+
+### Improvements
+
+- **Plotline planning** - Keep track of what happens on the page and off it, see where important story moments are realized, choose plotline colors, and preview the effects of renaming or removing a plotline.
+- **Arc Point controls** - Filter Arc Points on the Timeline, leave them out of Statistics warnings, and choose whether to include them in exports.
+- **Timeline and Plot Grid** - Find scenes by their point-of-view character, navigate the Plot Grid more easily, and see plotline colors and Arc Point markers without overly wide lanes.
+- **Story structure and editing** - Manage a book's structure from Board or Timeline, with collapsible sections and clearer filters. Manuscript editors stay visible when you maximize their pane.
+- **Volumes** - Group acts into named volumes, set an optional word goal and deadline for each, then choose a volume to focus scene views, Statistics, and exports.
+- **Help search** - Find topics throughout the Help guide with the search field above the table of contents. Matches are highlighted, and you can move between results.
+- **Series progress in Stats** *(#356)* - See combined series totals and each book's scenes, structure, status, and word-goal progress in a section below Project Overview. Use **Open book** to switch to a book; the separate Series tab is no longer needed.
+- **Per-book word goals** *(#357)* - Set a different word goal for each book. Statistics and series progress use that goal, or the usual project goal when no book-specific goal is set.
 
 ## Version 1.11.19
 

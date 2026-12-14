@@ -1,6 +1,7 @@
 import { App, Modal, Notice, Setting, TextComponent, DropdownComponent } from 'obsidian';
 import { Scene } from '../models/Scene';
 import { SceneManager } from '../services/SceneManager';
+import { applyStaticStyleClasses } from '../utils/staticStyles';
 
 /**
  * Issue #237 — Shift dates/times for a group of selected scenes.
@@ -111,7 +112,7 @@ export class ShiftDatesModal extends Modal {
         contentEl.createEl('h3', { text: 'Preview' });
         this.previewEl = contentEl.createDiv('story-line-shift-preview');
         this.warningEl = contentEl.createDiv('story-line-shift-warning');
-        this.warningEl.setCssStyles({ display: 'none' });
+        applyStaticStyleClasses(this.warningEl, [{ property: "display", className: "sl-generated-style-display-none" }]);
         this.updatePreview();
 
         // ── Actions ──
@@ -264,12 +265,12 @@ export class ShiftDatesModal extends Modal {
         const skipped = this.previewRows.filter(r => r.notes.length > 0);
         if (skipped.length > 0) {
             this.warningEl.empty();
-            this.warningEl.setCssStyles({ display: '' });
+            applyStaticStyleClasses(this.warningEl, [], { display: '' });
             this.warningEl.createEl('strong', {
                 text: `${skipped.length} scene(s) have unparseable dates/times and will be skipped.`,
             });
         } else {
-            this.warningEl.setCssStyles({ display: 'none' });
+            applyStaticStyleClasses(this.warningEl, [{ property: "display", className: "sl-generated-style-display-none" }]);
         }
 
         // Disable Apply if nothing will change

@@ -7,6 +7,7 @@ export interface ArcRecord {
     color?: string;
     description?: string;
     sceneIds?: unknown[];
+    offPage?: boolean;
     endedAtSceneId?: string;
     ended?: boolean;
     [key: string]: unknown;
@@ -158,6 +159,20 @@ export class ArcManager {
         await this.save();
     }
 
+    async setOffPage(plotlineName: string, offPage: boolean): Promise<void> {
+        let arc = this.getByName(plotlineName);
+        if (!arc && !offPage) return;
+        if (!arc) {
+            arc = { id: crypto.randomUUID(), name: plotlineName, sceneIds: [] };
+            this.records.push(arc);
+        }
+        if (arc.offPage === offPage) return;
+        if (offPage) arc.offPage = true;
+        else delete arc.offPage;
+        this.dirty = true;
+        await this.save();
+    }
+
     async renamePlotline(oldName: string, newName: string): Promise<void> {
         const source = this.getByName(oldName);
         if (!source) return;
@@ -169,6 +184,7 @@ export class ArcManager {
         } else {
             for (const [key, value] of Object.entries(source)) {
                 if (key === 'id' || key === 'name' || key === 'sceneIds' || key === 'endedAtSceneId') continue;
+                if (key === 'offPage' && value === true) destination.offPage = true;
                 if (this.isEmpty(destination[key]) && !this.isEmpty(value)) destination[key] = value;
             }
             destination.sceneIds = this.unionSceneIds(destination.sceneIds, source.sceneIds);
