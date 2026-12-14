@@ -1319,10 +1319,10 @@ export class SceneCardsSettingTab extends PluginSettingTab {
                 const cfg = getStatusConfig();
                 statuses.forEach(s => dropdown.addOption(s, cfg[s]?.label ?? (s.charAt(0).toUpperCase() + s.slice(1))));
                 dropdown.setValue(this.plugin.settings.defaultStatus);
-                dropdown.onChange(async (value) => {
+                dropdown.onChange((value) => runAsyncCallback(async () => {
                     this.plugin.settings.defaultStatus = value as SceneStatus;
                     await this.plugin.saveSettings();
-                });
+                }));
             });
 
         new Setting(sceneBody)
@@ -1330,10 +1330,10 @@ export class SceneCardsSettingTab extends PluginSettingTab {
             .setDesc('Automatically assign sequence numbers to new scenes')
             .addToggle(toggle => toggle
                 .setValue(this.plugin.settings.autoGenerateSequence)
-                .onChange(async (value) => {
+                .onChange((value) => runAsyncCallback(async () => {
                     this.plugin.settings.autoGenerateSequence = value;
                     await this.plugin.saveSettings();
-                }));
+                })));
 
         new Setting(sceneBody)
             .setName('Target word count')
@@ -2098,11 +2098,11 @@ export class SceneCardsSettingTab extends PluginSettingTab {
                         dropdown.addOption(option.value, option.label);
                     }
                     dropdown.setValue(this.plugin.settings.quoteStyle ?? 'straight');
-                    dropdown.onChange(async (value) => {
+                    dropdown.onChange((value) => runAsyncCallback(async () => {
                         this.plugin.settings.quoteStyle = value as QuoteStyle;
                         await this.plugin.saveSettings();
                         this.plugin.refreshOpenViews();
-                    });
+                    }));
                 }))
             .addSetting(setting => setting
                 .setName('Automatic quotation marks')
@@ -2122,10 +2122,10 @@ export class SceneCardsSettingTab extends PluginSettingTab {
             .setDesc('Issue #77 — raw YAML merged into the frontmatter of every newly-created scene. Useful for companion plugins (e.g. `cssclasses: [fountain]`). StoryLine\'s own keys (type, title, act, chapter, sequence, status…) always win on conflict.')
             .addTextArea(ta => {
                 ta.setValue(this.plugin.settings.defaultSceneFrontmatter || '')
-                    .onChange(async (value) => {
+                    .onChange((value) => runAsyncCallback(async () => {
                         this.plugin.settings.defaultSceneFrontmatter = value;
                         await this.plugin.saveSettings();
-                    });
+                    }));
                 ta.inputEl.placeholder = defaultSceneFmPlaceholder;
                 ta.inputEl.rows = 4;
                 applyStaticStyleClasses(ta.inputEl, [{ property: "width", className: "sl-generated-style-width-100" }, { property: "font-family", className: "sl-generated-style-font-family-var-font-monospace" }]);

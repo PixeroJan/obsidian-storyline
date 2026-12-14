@@ -284,7 +284,7 @@ ${printableContent.innerHTML}
 
         return new Promise<Uint8Array | null>((resolve) => {
             try {
-                const webview = activeDocument.createElementNS('http://www.w3.org/1999/xhtml', 'webview') as unknown as {
+                const webview = activeDocument.body.createEl('webview') as unknown as {
                     setCssStyles: (styles: Record<string, string>) => void;
                     setAttribute: (name: string, value: string) => void;
                     addEventListener: (event: string, callback: (...args: unknown[]) => void) => void;

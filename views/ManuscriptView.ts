@@ -48,6 +48,8 @@ export class ManuscriptView extends ItemView {
     private rootContainer: HTMLElement | null = null;
     private scrollArea: HTMLElement | null = null;
     private footerEl: HTMLElement | null = null;
+    private editorMaximizeObservers: Map<string, MutationObserver> = new Map();
+    private manuscriptWorkspaceLeaf: HTMLElement | null = null;
     private filtersComponent: FiltersComponent | null = null;
     private currentFilter: SceneFilter = {};
     private currentSort: SortConfig = { field: 'sequence', direction: 'asc' };
@@ -137,6 +139,7 @@ export class ManuscriptView extends ItemView {
         container.addClass('story-line-manuscript-container');
         applyMobileClass(container);
         this.rootContainer = container;
+        this.manuscriptWorkspaceLeaf = this.containerEl.closest('.workspace-leaf');
 
         await this.sceneManager.initialize();
         this.renderView(container);
@@ -151,6 +154,8 @@ export class ManuscriptView extends ItemView {
         this.detachAllEmbedded();
         this.focusObserver?.disconnect();
         this.lazyObserver?.disconnect();
+        this.manuscriptWorkspaceLeaf?.classList.remove('sl-manuscript-has-maximized-editor');
+        this.manuscriptWorkspaceLeaf = null;
         this.focusObserver = null;
         this.lazyObserver = null;
         // Clean up focus mode body class and CSS variables on close
@@ -194,9 +199,24 @@ export class ManuscriptView extends ItemView {
             ro.disconnect();
         }
         this.editorResizeObservers.clear();
+        for (const [, observer] of this.editorMaximizeObservers) {
+            observer.disconnect();
+        }
+        this.editorMaximizeObservers.clear();
+        this.manuscriptWorkspaceLeaf?.classList.remove('sl-manuscript-has-maximized-editor');
         this.mountingPaths.clear();
         this.editorMountPromises.clear();
         this._lazyMounting = false;
+    }
+
+    private updateMaximizedEditorClass(): void {
+        const hasMaximizedEditor = !!this.manuscriptWorkspaceLeaf?.querySelector(
+            '.sl-manuscript-embedded-split .workspace-leaf.is-maximized',
+        );
+        this.manuscriptWorkspaceLeaf?.classList.toggle(
+            'sl-manuscript-has-maximized-editor',
+            hasMaximizedEditor,
+        );
     }
 
     /** Clear the lazy-mounting flag only if no mounts remain in flight. */
@@ -670,6 +690,16 @@ export class ManuscriptView extends ItemView {
             }
 
             this.embeddedLeaves.set(filePath, leaf);
+            const embeddedWorkspaceLeaf = splitEl.querySelector('.workspace-leaf');
+            if (embeddedWorkspaceLeaf) {
+                const observer = new MutationObserver(() => this.updateMaximizedEditorClass());
+                observer.observe(embeddedWorkspaceLeaf, {
+                    attributes: true,
+                    attributeFilter: ['class'],
+                });
+                this.editorMaximizeObservers.set(filePath, observer);
+                this.updateMaximizedEditorClass();
+            }
             this.releaseMount(filePath, mountId);
 
             // Inject the atomic-links extension into the CM6 editor

@@ -11489,7 +11489,7 @@ body.sl-hide-manuscript-frontmatter .sl-manuscript-embedded-split .cm-line.Hyper
 }
 
 /* Pane Relief "Maximize active tab": keep the Manuscript visible when an embedded editor is maximized. */
-.workspace.should-maximize .workspace-split.mod-root .workspace-leaf:has(> .workspace-leaf-content[data-type="story-line-manuscript"] > .view-content > .sl-manuscript-scroll > .sl-manuscript-scene-block > .sl-manuscript-editor-wrap > .sl-manuscript-embedded-split > .workspace-leaf.is-maximized) {
+.workspace.should-maximize .workspace-split.mod-root .workspace-leaf.sl-manuscript-has-maximized-editor {
     display: flex;
     flex-basis: calc(100% - 4px);
 }

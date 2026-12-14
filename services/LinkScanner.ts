@@ -831,7 +831,7 @@ export class LinkScanner {
             // reverse-lookup only scanned scene body text. (Issue #213)
             const scene = this.sceneCache.get(filePath);
             if (scene?.codexLinks) {
-                for (const [_catId, names] of Object.entries(scene.codexLinks)) {
+                for (const names of Object.values(scene.codexLinks)) {
                     if (!Array.isArray(names)) continue;
                     for (const name of names) {
                         if (!name) continue;

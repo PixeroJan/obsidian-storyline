@@ -264,14 +264,14 @@ export class StoryGraph {
     private renderLegend(): void {
         const legend = this.container.createDiv('story-graph-legend');
         const colors = getEntityColors();
-        const items: [string, string, EntityType][] = [
-            ['Scene', 'book-open', 'scene'],
-            ['Character', 'user', 'character'],
-            ['Location', 'map-pin', 'location'],
-            ['Prop', 'tag', 'prop'],
-            ['Other', 'file-text', 'other'],
+        const items: [string, EntityType][] = [
+            ['Scene', 'scene'],
+            ['Character', 'character'],
+            ['Location', 'location'],
+            ['Prop', 'prop'],
+            ['Other', 'other'],
         ];
-        for (const [label, _icon, type] of items) {
+        for (const [label, type] of items) {
             const item = legend.createDiv('story-graph-legend-item');
             const swatch = item.createSpan({ cls: 'story-graph-legend-swatch' });
             applyStaticStyleClasses(swatch, [], { backgroundColor: colors[type] });
