@@ -36,6 +36,7 @@ import {
 } from '../utils/locale';
 import { applyStaticStyleClasses } from '../utils/staticStyles';
 import { filterScenesByVolume, getScopedVolume } from '../utils/volumeScope';
+import { aggregateChapterBarCounts, aggregateChapterGoalWords } from '../utils/chapterWordCounts';
 
 /**
  * Statistics Dashboard View
@@ -1257,17 +1258,8 @@ export class StatsView extends ItemView {
 
         // ── Chapter scene lengths (data prepared up front so the redesigned
         //    two-column layout can place the donut beside the bars) ──
-        const chapterMap: Record<string, { count: number; scenes: number }> = {};
-        for (const s of allScenes) {
-            const aKey = s.act !== undefined ? String(s.act) : '?';
-            const cKey = s.chapter !== undefined ? String(s.chapter) : '?';
-            const key = `Act ${aKey}, Ch ${cKey}`;
-            if (!chapterMap[key]) chapterMap[key] = { count: 0, scenes: 0 };
-            chapterMap[key].count += this.getSceneCount(s);
-            chapterMap[key].scenes += 1;
-        }
-        const chapEntries = Object.entries(chapterMap)
-            .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }));
+        const countUnit = this.plugin.settings.countUnit === 'chars' ? 'chars' : 'words';
+        const chapEntries = aggregateChapterBarCounts(allScenes, countUnit);
 
         if (redesigned) {
             const twoCol = parent.createDiv('sl-stats-redesigned__two-col');
@@ -1380,14 +1372,10 @@ export class StatsView extends ItemView {
     private renderChapterWordGoals(parent: HTMLElement, allScenes: Scene[]): void {
         const section = parent.createDiv('stats-subsection sl-stats-chapter-goals-section');
 
-        const wordCounts = new Map<number, number>();
-        for (const scene of allScenes) {
-            if (this.plugin.settings.excludeArcAnchorFromWordcount && scene.arcAnchor) continue;
-            if (scene.chapter === undefined) continue;
-            const chapter = Number(scene.chapter);
-            if (!Number.isSafeInteger(chapter) || chapter < 1) continue;
-            wordCounts.set(chapter, (wordCounts.get(chapter) ?? 0) + (scene.wordcount ?? 0));
-        }
+        const wordCounts = aggregateChapterGoalWords(
+            allScenes,
+            this.plugin.settings.excludeArcAnchorFromWordcount,
+        );
 
         const goals = this.sceneManager.getChapterWordGoals();
         const chapters = Array.from(new Set([

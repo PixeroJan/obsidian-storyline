@@ -3,7 +3,8 @@ import { App, Notice, normalizePath } from 'obsidian';
 import type SceneCardsPlugin from '../main';
 import { SeriesMetadata, deriveProjectFoldersFromFilePath } from '../models/StoryLineProject';
 import type { StoryLineProject } from '../models/StoryLineProject';
-import { DEFAULT_STORYLINE_LOCALE, normalizeStoryLineLocale, tokenizeWords } from '../utils/locale';
+import { DEFAULT_STORYLINE_LOCALE, normalizeStoryLineLocale } from '../utils/locale';
+import { MetadataParser } from './MetadataParser';
 
 export interface SeriesBookSummary {
     project: StoryLineProject;
@@ -125,36 +126,24 @@ export class SeriesManager {
 
         for (const file of this.app.vault.getMarkdownFiles()) {
             if (!file.path.startsWith(prefix)) continue;
-            const frontmatter = this.app.metadataCache.getFileCache(file)?.frontmatter;
-            if (!frontmatter || frontmatter.type !== 'scene') continue;
-            if (this.isTruthy(frontmatter.inactive) || this.isTruthy(frontmatter.corkboardNote)) continue;
+            const content = await this.app.vault.read(file);
+            const scene = MetadataParser.parseContent(content, file.path, locale);
+            if (!scene || scene.inactive || scene.corkboardNote) continue;
 
             summary.scenes++;
-            const status = typeof frontmatter.status === 'string' ? frontmatter.status : 'unknown';
+            const status = scene.status ?? 'unknown';
             summary.statuses.set(status, (summary.statuses.get(status) ?? 0) + 1);
-            if (frontmatter.act !== undefined && String(frontmatter.act).trim()) {
-                summary.acts.add(String(frontmatter.act).trim());
+            if (scene.act !== undefined && String(scene.act).trim()) {
+                summary.acts.add(String(scene.act).trim());
             }
-            if (frontmatter.chapter !== undefined && String(frontmatter.chapter).trim()) {
-                summary.chapters.add(String(frontmatter.chapter).trim());
+            if (scene.chapter !== undefined && String(scene.chapter).trim()) {
+                summary.chapters.add(String(scene.chapter).trim());
             }
 
-            const isArcPoint = this.isTruthy(frontmatter.arcPoint ?? frontmatter.arcAnchor);
-            if (excludeArcPoints && isArcPoint) continue;
-            const storedWordCount = Number(frontmatter.wordcount);
-            if (Number.isFinite(storedWordCount) && storedWordCount >= 0) {
-                summary.words += storedWordCount;
-            } else {
-                const content = await this.app.vault.cachedRead(file);
-                const body = content.replace(/^---\r?\n[\s\S]*?\r?\n---\s*/, '');
-                summary.words += tokenizeWords(body, locale).length;
-            }
+            if (excludeArcPoints && scene.arcAnchor) continue;
+            summary.words += scene.wordcount ?? 0;
         }
         return summary;
-    }
-
-    private isTruthy(value: unknown): boolean {
-        return value === true || value === 1 || value === 'true';
     }
 
     /**

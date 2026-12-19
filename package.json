@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "node esbuild.config.mjs",
     "build": "node esbuild.config.mjs production",
+    "test:chapter-counts": "node --test tests/chapterWordCounts.test.mjs",
     "lint:obsidian": "eslint \"**/*.ts\"",
     "lint:css": "stylelint styles.css"
   },

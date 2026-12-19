@@ -132,7 +132,11 @@ export class MetadataParser {
     /**
      * Parse markdown content into a Scene object
      */
-    static parseContent(content: string, filePath: string): Scene | null {
+    static parseContent(
+        content: string,
+        filePath: string,
+        wordcountLocale: StoryLineLocale = _wordcountLocale,
+    ): Scene | null {
         const fmRaw = this.extractFrontmatter(content);
         if (!fmRaw || fmRaw.type !== 'scene') {
             return null;
@@ -163,7 +167,7 @@ export class MetadataParser {
             conflict: frontmatter.conflict,
             emotion: frontmatter.emotion,
             intensity: frontmatter.intensity,
-            wordcount: this.countWords(body),
+            wordcount: this.countWords(body, wordcountLocale),
             charcount: this.countChars(body),
             target_wordcount: frontmatter.target_wordcount,
             tags: frontmatter.tags || [],
@@ -685,7 +689,7 @@ export class MetadataParser {
      * (and optionally markdown task lines) before tokenising so production
      * wordcounts match what will actually be exported.
      */
-    private static countWords(text: string): number {
+    private static countWords(text: string, locale: StoryLineLocale = _wordcountLocale): number {
         if (!text) return 0;
         let working = text;
         // Issue #78 — strip Obsidian comment blocks first (multiline, non-greedy)
@@ -705,7 +709,7 @@ export class MetadataParser {
             .replace(/[*_~`]/g, '')
             .trim();
         if (!cleaned) return 0;
-        return tokenizeWords(cleaned, resolveLocale(_wordcountLocale, cleaned, DEFAULT_STORYLINE_LOCALE)).length;
+        return tokenizeWords(cleaned, resolveLocale(locale, cleaned, DEFAULT_STORYLINE_LOCALE)).length;
     }
 
     /**

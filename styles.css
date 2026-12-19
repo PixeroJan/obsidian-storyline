@@ -13524,6 +13524,7 @@ body.sl-focus-active-global.sl-focus-dim-text .markdown-source-view.mod-cm6 .cm-
     gap: 6px;
     height: 150px;
     margin: 10px 0 26px;
+    padding-top: 18px;
     overflow-x: auto;
 }
 

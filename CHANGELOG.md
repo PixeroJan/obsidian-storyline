@@ -14,6 +14,8 @@ If StoryLine helps your writing, please consider buying me a coffee. Donations k
 - **Kanban drag scrolling** *(#360)* - Prevent browser scroll anchoring from shifting virtualized columns during card reordering. A setting also lets you disable column virtualization.
 - **Scene location links** *(#362)* - Write multiple locations as a YAML list of wikilinks, and rename a location's file when its name changes.
 - **Scene Notes links** *(#363)* - Write NotesFile paths as Obsidian wikilinks while continuing to read plain paths.
+- **Stats chart labels no longer clip** - Add top padding to redesigned bar charts so values above tall bars remain visible.
+- **Series progress word totals** - Recalculate per-book word totals from current scene content, using each book's locale and the standard word-count exclusions instead of cached frontmatter counts.
 
 ### Improvements
 
