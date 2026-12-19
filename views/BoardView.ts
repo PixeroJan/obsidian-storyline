@@ -2077,7 +2077,7 @@ export class BoardView extends ItemView {
             items: scenes,
             renderItem: renderSceneCard,
             overscan: 5,
-            threshold: 40,
+            threshold: this.plugin.settings.virtualizeKanbanColumns === false ? scenes.length + 1 : 40,
         });
         scroller.mount();
         this.scrollers.push(scroller);

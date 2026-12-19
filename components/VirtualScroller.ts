@@ -74,6 +74,7 @@ export class VirtualScroller<T> {
             return;
         }
 
+        this.container.addClass('virtual-scroll-active');
         this.innerEl = this.container.createDiv({ cls: 'virtual-scroll-inner' });
         this.topSpacer = this.innerEl.createDiv({ cls: 'virtual-scroll-spacer' });
         this.contentEl = this.innerEl.createDiv({ cls: 'virtual-scroll-content' });
@@ -104,6 +105,7 @@ export class VirtualScroller<T> {
             this.container.removeEventListener('scroll', this.scrollHandler);
             this.scrollHandler = null;
         }
+        this.container.removeClass('virtual-scroll-active');
     }
 
     /**

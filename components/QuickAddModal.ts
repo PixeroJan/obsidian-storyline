@@ -49,7 +49,9 @@ export class QuickAddModal extends Modal {
             .setDesc('Pre-fill fields and body from a template')
             .addDropdown(dd => {
                 dd.addOption('', '(None)');
-                allTemplates.forEach((tpl, idx) => dd.addOption(String(idx), tpl.name));
+                allTemplates.forEach((tpl, idx) => {
+                    dd.addOption(String(idx), tpl.name);
+                });
                 dd.onChange(value => {
                     if (value === '') {
                         this.selectedTemplate = null;
@@ -252,7 +254,9 @@ export class QuickAddModal extends Modal {
             .addDropdown(dropdown => {
                 const statuses = getStatusOrder();
                 const cfg = getStatusConfig();
-                statuses.forEach(s => dropdown.addOption(s, cfg[s]?.label ?? (s.charAt(0).toUpperCase() + s.slice(1))));
+                statuses.forEach(s => {
+                    dropdown.addOption(s, cfg[s]?.label ?? (s.charAt(0).toUpperCase() + s.slice(1)));
+                });
                 dropdown.setValue(this.result.status || 'idea');
                 dropdown.onChange(value => this.result.status = value as SceneStatus);
             });

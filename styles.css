@@ -207,16 +207,16 @@ body.theme-dark {
     /* Obsidian's mobile custom-view header can expand into a large empty
        region above StoryLine. StoryLine already renders its own toolbar. */
     body.is-mobile .workspace-leaf-content[data-type^="story-line-"] > .view-header {
-        display: none !important;
+        display: none;
     }
 
     body.is-mobile .workspace-leaf-content[data-type^="story-line-"] > .view-content {
-        padding: 0 !important;
-        margin: 0 !important;
+        padding: 0;
+        margin: 0;
     }
 
     body.is-phone .mod-root .workspace-leaf-content[data-type^="story-line-"] > .view-content {
-        padding-top: var(--safe-area-inset-top, 0px) !important;
+        padding-top: var(--safe-area-inset-top, 0px);
     }
 
     .story-line-board-container,
@@ -225,12 +225,19 @@ body.theme-dark {
     .story-line-character-container,
     .story-line-location-container,
     .story-line-codex-container,
-    .story-line-stats-container,
+    .story-line-stats-container {
+        padding-right: 0;
+        padding-left: 0;
+        padding-top: env(safe-area-inset-top, 0px);
+    }
+
+    /* stylelint-disable declaration-no-important -- Preserve Manuscript mobile spacing. */
     .story-line-manuscript-container {
         padding-right: 0 !important;
         padding-left: 0 !important;
         padding-top: env(safe-area-inset-top, 0px) !important;
     }
+    /* stylelint-enable declaration-no-important */
 
     .sl-mobile .story-line-toolbar {
         position: sticky;
@@ -794,7 +801,6 @@ body.sl-auto-hide-tab-labels .story-line-view-switcher.sl-collapsed .story-line-
     z-index: 1;
 }
 .sl-tag-pill-colored {
-    border-color: var(--sl-tag-pill-color) !important;
     box-shadow: inset 3px 0 0 var(--sl-tag-pill-color);
 }
 
@@ -1424,6 +1430,10 @@ body.sl-auto-hide-tab-labels .story-line-view-switcher.sl-collapsed .story-line-
     max-height: calc(100vh - 250px);
     overflow-y: auto;
     transition: background 0.2s;
+}
+
+.virtual-scroll-active {
+    overflow-anchor: none;
 }
 
 .story-line-column-body.drag-over {
@@ -3772,7 +3782,6 @@ body.sl-auto-hide-tab-labels .story-line-view-switcher.sl-collapsed .story-line-
 }
 
 .relationship-map-legend-toggle.is-off .relationship-map-legend-swatch {
-    background: transparent !important;
     border: 1px dashed var(--sc-text-muted);
 }
 
@@ -8907,11 +8916,11 @@ body /* Clamp title on mobile too, in case it's very long */
     max-width: 100%;
 }
 
-.sl-phone .story-line-column-header {
+.sl-phone .story-line-column-header.story-line-column-header {
     position: sticky;
     top: 0;
     z-index: 20;
-    background: var(--background-secondary) !important;
+    background-color: var(--background-secondary);
     padding: 8px 12px;
     isolation: isolate;
 }
@@ -11388,6 +11397,7 @@ body.theme-dark .location-field-input.dropdown {
 }
 
 /* Hide frontmatter / properties in Manuscript view only. */
+/* stylelint-disable declaration-no-important -- Preserve embedded Manuscript editor behavior. */
 body.sl-hide-manuscript-frontmatter .sl-manuscript-embedded-split.sl-manuscript-embedded-split .metadata-container,
 body.sl-hide-manuscript-frontmatter .sl-manuscript-embedded-split.sl-manuscript-embedded-split .metadata-properties-container,
 body.sl-hide-manuscript-frontmatter .sl-manuscript-embedded-split.sl-manuscript-embedded-split .metadata-properties-heading {
@@ -11459,6 +11469,7 @@ body.sl-hide-manuscript-frontmatter .sl-manuscript-embedded-split .cm-line.Hyper
 .sl-manuscript-embedded-split.sl-manuscript-embedded-split .cm-sizer {
     padding-bottom: 0 !important;
 }
+/* stylelint-enable declaration-no-important */
 
 /* Remove view-content padding */
 .sl-manuscript-embedded-split.sl-manuscript-embedded-split .view-content {
@@ -11624,9 +11635,6 @@ body /* ── Plain-text mode: hide link/tag decorations ───────�
 }
 
 .view-content .sl-injected-fmt-toolbar {
-    display: flex !important;
-    flex-direction: row !important;
-    flex-wrap: nowrap !important;
     justify-content: flex-start;
     width: 100%;
     max-width: 100%;
@@ -11639,22 +11647,12 @@ body /* ── Plain-text mode: hide link/tag decorations ───────�
     flex: 0 0 auto;
 }
 
-.cm-line.sl-manual-first-line-indent,
-.markdown-preview-view p.sl-manual-first-line-indent {
-    text-indent: var(--sl-manual-first-line-indent-width, 1.5em);
-}
-
-.cm-line.sl-manual-no-first-line-indent,
-.markdown-preview-view p.sl-manual-no-first-line-indent {
-    text-indent: 0;
-}
-
 .sl-manual-indent-source-marker {
-    display: none !important;
+    display: none;
 }
 
-.sl-indent-setting-hidden {
-    display: none !important;
+.setting-item.sl-indent-setting-hidden {
+    display: none;
 }
 
 .sl-inline-indent-spacer {
@@ -14696,10 +14694,10 @@ body.sl-focus-active-global.sl-focus-dim-text .markdown-source-view.mod-cm6 .cm-
     margin: 2px 0;
 }
 
-.sl-delete-warning-strong {
-    color: var(--text-error) !important;
-    font-weight: 700 !important;
-    margin-top: 8px !important;
+.sl-delete-warning .sl-delete-warning-strong {
+    color: var(--text-error);
+    font-weight: 700;
+    margin-top: 8px;
 }
 
 /* ─── Series modal: delete-book button ──────────────────────── */

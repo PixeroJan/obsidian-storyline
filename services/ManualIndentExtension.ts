@@ -14,18 +14,21 @@ const manualIndentWidthsChanged = StateEffect.define<void>();
 const activeManualIndentViews = new Set<EditorView>();
 
 class InlineSpacerWidget extends WidgetType {
-    constructor(private readonly width: string) {
+    constructor(
+        private readonly width: string,
+        private readonly label = 'Inline spacing',
+    ) {
         super();
     }
 
     eq(other: WidgetType): boolean {
-        return other instanceof InlineSpacerWidget && other.width === this.width;
+        return other instanceof InlineSpacerWidget && other.width === this.width && other.label === this.label;
     }
 
     toDOM(): HTMLElement {
         const element = activeDocument.body.createSpan({
             cls: 'sl-inline-indent-spacer',
-            attr: { 'aria-label': 'Inline spacing', role: 'img' },
+            attr: { 'aria-label': this.label, role: 'img' },
         });
         setInlineStyleProperty(element, "width", this.width);
         element.remove();
@@ -51,27 +54,14 @@ class HiddenIndentMarkerWidget extends WidgetType {
 function buildDecorations(view: EditorView, widths: ManualIndentWidths): DecorationSet {
     const scan = scanManualIndentMarkers(view.state.doc.toString());
     const decorations: Array<{ from: number; to: number; decoration: Decoration }> = [];
-    for (const line of scan.lines) {
-        if (line.indentMarker?.kind === 'indent') {
-            decorations.push({
-                from: line.from,
-                to: line.from,
-                decoration: Decoration.line({ class: 'sl-manual-first-line-indent' }),
-            });
-        } else if (line.indentMarker?.kind === 'no-indent') {
-            decorations.push({
-                from: line.from,
-                to: line.from,
-                decoration: Decoration.line({ class: 'sl-manual-no-first-line-indent' }),
-            });
-        }
-    }
     for (const marker of scan.markers) {
         if (marker.kind === 'spacer') {
             decorations.push({
                 from: marker.from,
                 to: marker.to,
-                decoration: Decoration.replace({ widget: new InlineSpacerWidget(widths.inline) }),
+                decoration: Decoration.replace({
+                    widget: new InlineSpacerWidget(widths.inline),
+                }),
             });
         } else {
             decorations.push({
@@ -80,6 +70,17 @@ function buildDecorations(view: EditorView, widths: ManualIndentWidths): Decorat
                 decoration: Decoration.replace({ widget: new HiddenIndentMarkerWidget() }),
             });
         }
+    }
+    for (const line of scan.lines) {
+        if (!line.paragraphStart || !line.indentMarker) continue;
+        const textIndent = line.indentMarker.kind === 'no-indent' ? '0' : widths.paragraph;
+        decorations.push({
+            from: line.from,
+            to: line.from,
+            decoration: Decoration.line({
+                attributes: { style: `text-indent:${textIndent}` },
+            }),
+        });
     }
     decorations.sort((left, right) => left.from - right.from || left.to - right.to);
     const ranges = decorations.map(({ from, to, decoration }) => decoration.range(from, to));
@@ -214,7 +215,10 @@ function handleTab(view: EditorView, shift: boolean): boolean {
     return true;
 }
 
-export function createManualIndentExtension(getWidths: () => ManualIndentWidths): Extension {
+export function createManualIndentExtension(
+    getWidths: () => ManualIndentWidths,
+    isTabIndentEnabled: () => boolean = () => true,
+): Extension {
     const decorations = ViewPlugin.fromClass(class extends ManualIndentDecorations {
         constructor(view: EditorView) {
             super(view, getWidths);
@@ -223,8 +227,8 @@ export function createManualIndentExtension(getWidths: () => ManualIndentWidths)
     const indentKeys = Prec.highest(keymap.of([
         { key: 'Backspace', run: view => deleteManualIndentMarker(view, 'backward') },
         { key: 'Delete', run: view => deleteManualIndentMarker(view, 'forward') },
-        { key: 'Tab', run: view => handleTab(view, false) },
-        { key: 'Shift-Tab', run: view => handleTab(view, true) },
+        { key: 'Tab', run: view => isTabIndentEnabled() ? handleTab(view, false) : false },
+        { key: 'Shift-Tab', run: view => isTabIndentEnabled() ? handleTab(view, true) : false },
     ]));
     return [decorations, indentKeys];
 }
@@ -240,7 +244,7 @@ export function renderManualIndentPreview(root: HTMLElement, widths: ManualInden
         if (firstText?.textContent) {
             const state = firstText.textContent.match(/^[ \t]*(\{s:([in])\}|\u200c[ \t]+)/i);
             if (state) {
-                paragraph.classList.add(state[2] === 'n' ? 'sl-manual-no-first-line-indent' : 'sl-manual-first-line-indent');
+                paragraph.style.setProperty('text-indent', state[2] === 'n' ? '0' : widths.paragraph);
                 firstText.textContent = firstText.textContent.slice(state[0].length);
                 if (!paragraph.textContent?.trim() && !paragraph.querySelector('img, br, svg, video, audio, iframe')) {
                     paragraph.remove();

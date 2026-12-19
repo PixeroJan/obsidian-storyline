@@ -7,6 +7,18 @@ If StoryLine helps your writing, please consider buying me a coffee. Donations k
 
 [![Donate with PayPal](https://www.paypalobjects.com/en_US/i/btn/btn_donate_LG.gif)](https://www.paypal.com/donate?hosted_button_id=A2N2LE7EUBL3A)
 
+## Version 1.11.22
+
+### Bug Fixes
+
+- **Kanban drag scrolling** *(#360)* - Prevent browser scroll anchoring from shifting virtualized columns during card reordering. A setting also lets you disable column virtualization.
+- **Scene location links** *(#362)* - Write multiple locations as a YAML list of wikilinks, and rename a location's file when its name changes.
+- **Scene Notes links** *(#363)* - Write NotesFile paths as Obsidian wikilinks while continuing to read plain paths.
+
+### Improvements
+
+- **Custom Tab indentation** *(#361)* - Choose whether Tab and Shift+Tab use StoryLine's custom indentation behavior or Obsidian's normal editor behavior.
+
 ## Version 1.11.21
 
 ### Bug Fixes

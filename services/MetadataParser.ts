@@ -107,12 +107,13 @@ export function parseSceneLocations(value: unknown): string[] {
         .filter((item): item is string => !!item);
 }
 
-function formatSceneLocations(value: unknown): string | undefined {
+function formatSceneLocations(value: unknown): string | string[] | undefined {
     const locations = parseSceneLocations(value);
     if (locations.length === 0) return undefined;
-    return _writeSceneFieldsAsWikilinks
-        ? locations.map(location => toWikilink(location)).filter((location): location is string => !!location).join(', ')
-        : locations.join(', ');
+    const formatted = locations.map(location =>
+        _writeSceneFieldsAsWikilinks ? toWikilink(location) ?? location : location,
+    );
+    return formatted.length === 1 ? formatted[0] : formatted;
 }
 
 /**
@@ -175,7 +176,7 @@ export class MetadataParser {
             modified: frontmatter.modified,
             body,
             notes: frontmatter.notes,
-            notesFile: this.normalizeFrontmatterString(frontmatter.notesFile ?? frontmatter.notes_file),
+            notesFile: this.normalizeFrontmatterPath(frontmatter.notesFile ?? frontmatter.notes_file),
             synopsis: this.normalizeFrontmatterString(frontmatter.synopsis),
             corkboardNote: this.parseBooleanFlag(frontmatter.corkboardNote ?? (frontmatter.corkboard_note as boolean | undefined)),
             corkboardNoteColor: this.normalizeFrontmatterString(frontmatter.corkboardNoteColor ?? frontmatter.corkboard_note_color),
@@ -220,6 +221,13 @@ export class MetadataParser {
         }
         // objects, arrays, symbols, etc. → undefined (never leak to Obsidian APIs)
         return undefined;
+    }
+
+    private static normalizeFrontmatterPath(value: unknown): string | undefined {
+        const normalized = this.normalizeFrontmatterString(value);
+        if (!normalized) return undefined;
+        const match = normalized.match(/^\[\[([^\]|]+)(?:\|[^\]]*)?\]\]$/);
+        return match ? match[1].split('#')[0].trim() : normalized;
     }
 
     private static parseSetupPayoffLabels(value: unknown): Record<string, string> | undefined {
@@ -469,7 +477,9 @@ export class MetadataParser {
         const setupPayoffLabels = this.parseSetupPayoffLabels(scene.setup_payoff_labels);
         if (setupPayoffLabels) fm.setup_payoff_labels = setupPayoffLabels;
         if (scene.notes) fm.notes = scene.notes;
-        if (scene.notesFile) fm.notesFile = scene.notesFile;
+        if (scene.notesFile) {
+            fm.notesFile = _writeSceneFieldsAsWikilinks ? toWikilink(scene.notesFile) : scene.notesFile;
+        }
         if (scene.synopsis) fm.synopsis = scene.synopsis;
         if (scene.corkboardNote) fm.corkboardNote = true;
         if (scene.corkboardNoteColor) fm.corkboardNoteColor = scene.corkboardNoteColor;

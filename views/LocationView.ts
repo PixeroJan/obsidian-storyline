@@ -1502,7 +1502,7 @@ export class LocationView extends ItemView {
             // ── Cascade rename: check when leaving the Name field ──
             if (field.key === 'name') {
                 input.addEventListener('blur', () => {
-                    this.checkLocationRename(draft, input);
+                    void this.checkLocationRename(draft, input);
                 });
             }
         }
@@ -2289,7 +2289,7 @@ export class LocationView extends ItemView {
      * Check if a world/location name changed and offer to cascade-update all references.
      * Called on blur of the Name input field.
      */
-    private checkLocationRename(draft: WorldOrLocation, inputEl: HTMLInputElement): void {
+    private async checkLocationRename(draft: WorldOrLocation, inputEl: HTMLInputElement): Promise<void> {
         const oldName = this.originalItemName;
         const newName = draft.name?.trim();
         if (!oldName || !newName || oldName === newName) return;
@@ -2302,6 +2302,20 @@ export class LocationView extends ItemView {
             : service.previewLocationRename(oldName, newName);
         const total = preview.sceneCount + preview.locationCount + preview.characterLocationCount;
         if (total === 0) {
+            if (!isWorld) {
+                try {
+                    await this.flushSave();
+                    const renamed = await this.locationManager.renameLocation(draft as StoryLocation);
+                    draft.filePath = renamed.filePath;
+                    this.selectedItem = renamed.filePath;
+                } catch (error) {
+                    draft.name = oldName;
+                    inputEl.value = oldName;
+                    this.scheduleSave(draft);
+                    new Notice(`Could not rename location: ${error instanceof Error ? error.message : String(error)}`);
+                    return;
+                }
+            }
             this.originalItemName = newName;
             return;
         }
@@ -2315,10 +2329,22 @@ export class LocationView extends ItemView {
             preview,
             summary,
             async () => {
-                if (isWorld) {
-                    await service.cascadeWorldRename(oldName, newName);
-                } else {
-                    await service.cascadeLocationRename(oldName, newName);
+                try {
+                    await this.flushSave();
+                    if (isWorld) {
+                        await service.cascadeWorldRename(oldName, newName);
+                    } else {
+                        const renamed = await this.locationManager.renameLocation(draft as StoryLocation);
+                        draft.filePath = renamed.filePath;
+                        this.selectedItem = renamed.filePath;
+                        await service.cascadeLocationRename(oldName, newName);
+                    }
+                } catch (error) {
+                    draft.name = oldName;
+                    inputEl.value = oldName;
+                    this.scheduleSave(draft);
+                    new Notice(`Could not rename ${isWorld ? 'world' : 'location'}: ${error instanceof Error ? error.message : String(error)}`);
+                    return;
                 }
                 this.originalItemName = newName;
                 new Notice(`Updated ${total} reference${total !== 1 ? 's' : ''} from "${oldName}" to "${newName}"`);

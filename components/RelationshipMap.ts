@@ -147,9 +147,13 @@ export class RelationshipMap {
                 dashOffset += length;
                 return `${index % 2 === 0 ? color : 'transparent'} ${start}px ${dashOffset}px`;
             });
-            applyStaticStyleClasses(swatch, [{ property: "width", className: "sl-generated-style-width-24px" }, { property: "height", className: "sl-generated-style-height-2px" }, { property: "flex", className: "sl-generated-style-flex-0-0-24px" }], { background: dashStops.length
-                    ? `repeating-linear-gradient(90deg, ${dashStops.join(', ')})`
-                    : color });
+            applyStaticStyleClasses(swatch, [{ property: "width", className: "sl-generated-style-width-24px" }, { property: "height", className: "sl-generated-style-height-2px" }, { property: "flex", className: "sl-generated-style-flex-0-0-24px" }], {
+                background: isHidden
+                    ? 'transparent'
+                    : dashStops.length
+                        ? `repeating-linear-gradient(90deg, ${dashStops.join(', ')})`
+                        : color,
+            });
             item.createSpan({ text: `${type.charAt(0).toUpperCase() + type.slice(1)} (${EDGE_STYLE_LABELS[type]})` });
             item.addEventListener('click', () => {
                 if (this.hiddenTypes.has(type)) {

@@ -643,6 +643,7 @@ export interface SceneCardsSettings {
     /** Open selected scene details in the right sidebar instead of the current view's inspector. */
     showSceneDetailsInSidebar: boolean;
     showNotesInKanban: boolean;
+    virtualizeKanbanColumns: boolean;
     showScenesInCorkboard: boolean;
     plotgridAutoNote: boolean;
     /** Show linked scene previews in Plotgrid cells */
@@ -907,6 +908,8 @@ export interface SceneCardsSettings {
     countUnit?: 'words' | 'chars';
     /** Scribe-compatible CSS length for explicit per-paragraph Tab indentation. */
     tabIndent?: string;
+    /** Whether Tab and Shift+Tab use StoryLine's custom indentation behavior. */
+    manualTabIndentEnabled?: boolean;
     /** When true, use tabIndent for each inline spacer. */
     inlineWidthMatchesTabIndent?: boolean;
     /** Legacy StoryLine key; migrated to tabIndent when settings are loaded. */
@@ -1032,6 +1035,7 @@ export const DEFAULT_SETTINGS: SceneCardsSettings = {
     autoOpenNavigator: true,
     showSceneDetailsInSidebar: true,
     showNotesInKanban: false,
+    virtualizeKanbanColumns: true,
     showScenesInCorkboard: true,
     plotgridAutoNote: true,
     plotgridShowLinkedSceneCards: true,
@@ -1140,6 +1144,7 @@ export const DEFAULT_SETTINGS: SceneCardsSettings = {
     seriesArcView: false,
     warnOnCrossBookMove: true,
     tabIndent: '1.5em',
+    manualTabIndentEnabled: true,
     inlineWidthMatchesTabIndent: true,
     inlineIndentWidth: '1.5em',
     defaultProjectLanguage: 'en',
@@ -1317,7 +1322,9 @@ export class SceneCardsSettingTab extends PluginSettingTab {
             .addDropdown(dropdown => {
                 const statuses = getStatusOrder();
                 const cfg = getStatusConfig();
-                statuses.forEach(s => dropdown.addOption(s, cfg[s]?.label ?? (s.charAt(0).toUpperCase() + s.slice(1))));
+                statuses.forEach(s => {
+                    dropdown.addOption(s, cfg[s]?.label ?? (s.charAt(0).toUpperCase() + s.slice(1)));
+                });
                 dropdown.setValue(this.plugin.settings.defaultStatus);
                 dropdown.onChange((value) => runAsyncCallback(async () => {
                     this.plugin.settings.defaultStatus = value as SceneStatus;
@@ -1532,6 +1539,17 @@ export class SceneCardsSettingTab extends PluginSettingTab {
                 .setValue(this.plugin.settings.showNotesInKanban ?? false)
                 .onChange(async (value) => {
                     this.plugin.settings.showNotesInKanban = value;
+                    await this.plugin.saveSettings();
+                    this.plugin.refreshOpenViews();
+                }));
+
+        new Setting(displayBody)
+            .setName('Virtualize kanban columns')
+            .setDesc('Render only visible cards in large columns. Turn this off to render every card if dragging causes unexpected scrolling.')
+            .addToggle(toggle => toggle
+                .setValue(this.plugin.settings.virtualizeKanbanColumns !== false)
+                .onChange(async (value) => {
+                    this.plugin.settings.virtualizeKanbanColumns = value;
                     await this.plugin.saveSettings();
                     this.plugin.refreshOpenViews();
                 }));
@@ -1949,6 +1967,16 @@ export class SceneCardsSettingTab extends PluginSettingTab {
         };
 
         new Setting(writingBody)
+            .setName('Use custom tab indentation')
+            .setDesc('Controls Tab and Shift+Tab only. When off, Obsidian handles those keys; existing StoryLine indent markers still render, and toolbar indent commands remain available.')
+            .addToggle(toggle => toggle
+                .setValue(this.plugin.settings.manualTabIndentEnabled !== false)
+                .onChange(async value => {
+                    this.plugin.settings.manualTabIndentEnabled = value;
+                    await this.plugin.saveSettings();
+                }));
+
+        new Setting(writingBody)
             .setName('Tab indent per paragraph')
             .addDropdown(dropdown => {
                 for (const [value, label] of indentWidthPresets) dropdown.addOption(value, label);
@@ -2090,28 +2118,32 @@ export class SceneCardsSettingTab extends PluginSettingTab {
         const quoteSettings = new SettingGroup(writingBody)
             .addClass('sl-quote-settings');
         quoteSettings
-            .addSetting(setting => setting
-                .setName('Quotation marks')
-                .setDesc('Quote pair inserted when you type a plain double quote in the editor. Existing text and pasted text are unchanged.')
-                .addDropdown(dropdown => {
-                    for (const option of QUOTE_STYLE_OPTIONS) {
-                        dropdown.addOption(option.value, option.label);
-                    }
-                    dropdown.setValue(this.plugin.settings.quoteStyle ?? 'straight');
-                    dropdown.onChange((value) => runAsyncCallback(async () => {
-                        this.plugin.settings.quoteStyle = value as QuoteStyle;
-                        await this.plugin.saveSettings();
-                        this.plugin.refreshOpenViews();
-                    }));
-                }))
-            .addSetting(setting => setting
-                .setName('Automatic quotation marks')
-                .setDesc('Replace typed plain double quotes with the selected quotation mark style. Disable this if another plugin should handle quotation marks.')
-                .addToggle(toggle => toggle
-                    .setValue(this.plugin.isAutomaticQuoteReplacementEnabled())
-                    .onChange((value) => {
-                        this.plugin.setAutomaticQuoteReplacementEnabled(value);
-                    })));
+            .addSetting(setting => {
+                setting
+                    .setName('Quotation marks')
+                    .setDesc('Quote pair inserted when you type a plain double quote in the editor. Existing text and pasted text are unchanged.')
+                    .addDropdown(dropdown => {
+                        for (const option of QUOTE_STYLE_OPTIONS) {
+                            dropdown.addOption(option.value, option.label);
+                        }
+                        dropdown.setValue(this.plugin.settings.quoteStyle ?? 'straight');
+                        dropdown.onChange((value) => runAsyncCallback(async () => {
+                            this.plugin.settings.quoteStyle = value as QuoteStyle;
+                            await this.plugin.saveSettings();
+                            this.plugin.refreshOpenViews();
+                        }));
+                    });
+            })
+            .addSetting(setting => {
+                setting
+                    .setName('Automatic quotation marks')
+                    .setDesc('Replace typed plain double quotes with the selected quotation mark style. Disable this if another plugin should handle quotation marks.')
+                    .addToggle(toggle => toggle
+                        .setValue(this.plugin.isAutomaticQuoteReplacementEnabled())
+                        .onChange((value) => {
+                            this.plugin.setAutomaticQuoteReplacementEnabled(value);
+                        }));
+            });
 
         // ── Issue #77 — Default scene frontmatter ──
         // Placeholder holds a YAML code sample (not English prose), so store it
@@ -3705,7 +3737,9 @@ class TemplateEditorModal extends Modal {
                 dd.addOption('', '(None)');
                 const statuses = getStatusOrder();
                 const cfg = getStatusConfig();
-                statuses.forEach(s => dd.addOption(s, cfg[s]?.label ?? (s.charAt(0).toUpperCase() + s.slice(1))));
+                statuses.forEach(s => {
+                    dd.addOption(s, cfg[s]?.label ?? (s.charAt(0).toUpperCase() + s.slice(1)));
+                });
                 dd.setValue(this.template.defaultFields.status || '');
                 dd.onChange(v => {
                     if (v) this.template.defaultFields.status = v as SceneStatus;

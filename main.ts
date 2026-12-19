@@ -165,7 +165,7 @@ export default class SceneCardsPlugin extends Plugin {
         this.registerEditorExtension(createManualIndentExtension(() => ({
             paragraph: this.getManualIndentWidths().paragraph,
             inline: this.getManualIndentWidths().inline,
-        })));
+        }), () => this.settings.manualTabIndentEnabled !== false));
         this.registerMarkdownPostProcessor(element => renderManualIndentPreview(element, this.getManualIndentWidths()));
 
         // Convert only newly typed ASCII double quotes in Obsidian's editor.

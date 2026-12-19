@@ -1,12 +1,13 @@
 {
   "name": "obsidian-storyline",
-  "version": "1.11.21",
+  "version": "1.11.22",
   "description": "Transform your vault into a powerful book planning and writingtool with StoryLine",
   "main": "main.js",
   "scripts": {
     "dev": "node esbuild.config.mjs",
     "build": "node esbuild.config.mjs production",
-    "lint:obsidian": "eslint \"**/*.ts\""
+    "lint:obsidian": "eslint \"**/*.ts\"",
+    "lint:css": "stylelint styles.css"
   },
   "keywords": [
     "obsidian",
@@ -30,6 +31,8 @@
     "eslint": "^9.39.4",
     "eslint-plugin-obsidianmd": "^0.6.0",
     "obsidian": "^1.14.4",
+    "stylelint": "^17.16.0",
+    "stylelint-config-recommended": "^18.0.0",
     "tslib": "2.6.2",
     "typescript": "5.3.3"
   },

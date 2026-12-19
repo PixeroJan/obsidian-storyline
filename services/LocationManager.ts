@@ -347,6 +347,27 @@ export class LocationManager {
         this.locations.set(normalizedFilePath, { ...location, filePath: normalizedFilePath });
     }
 
+    async renameLocation(location: StoryLocation): Promise<StoryLocation> {
+        const oldPath = normalizePath(location.filePath);
+        const folderPath = oldPath.slice(0, oldPath.lastIndexOf('/'));
+        const safeName = location.name.trim().replace(/[\\/:*?"<>|]/g, '-');
+        const newPath = normalizePath(`${folderPath}/${safeName}.md`);
+
+        if (newPath !== oldPath && this.app.vault.getAbstractFileByPath(newPath)) {
+            throw new Error(`A location file already exists at: ${newPath}`);
+        }
+
+        const file = this.app.vault.getAbstractFileByPath(oldPath);
+        if (!(file instanceof TFile)) throw new Error(`Location file not found: ${oldPath}`);
+        if (newPath !== oldPath) await this.app.fileManager.renameFile(file, newPath);
+
+        this.locations.delete(oldPath);
+        const updated = { ...location, filePath: newPath };
+        this.locations.set(newPath, updated);
+        await this.saveLocation(updated);
+        return updated;
+    }
+
     private async saveItem(item: WorldOrLocation, fieldKeys: string[]): Promise<void> {
         const normalizedFilePath = normalizePath(item.filePath);
         const file = this.app.vault.getAbstractFileByPath(normalizedFilePath);
