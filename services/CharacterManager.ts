@@ -246,6 +246,12 @@ export class CharacterManager {
         for (const key of CHARACTER_FIELD_KEYS) {
             if (key === 'name') continue; // already set above
             const val = character[key];
+            if (key === 'aliases') {
+                const aliases = this.parseStringList(val);
+                if (aliases?.length) fm[key] = aliases;
+                else delete fm[key];
+                continue;
+            }
             if (val !== undefined && val !== null && val !== '' && !(Array.isArray(val) && val.length === 0)) {
                 fm[key] = key === 'locations'
                     ? (Array.isArray(val) ? val : [val]).map(value => toWikilink(coerceString(value))).filter(Boolean)

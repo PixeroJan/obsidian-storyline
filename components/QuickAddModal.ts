@@ -304,6 +304,7 @@ export class QuickAddModal extends Modal {
             if (df.emotion && !this.result.emotion) this.result.emotion = df.emotion;
             if (df.conflict && !this.result.conflict) this.result.conflict = df.conflict;
             if (df.target_wordcount && !this.result.target_wordcount) this.result.target_wordcount = df.target_wordcount;
+            if (df.target_charcount && !this.result.target_charcount) this.result.target_charcount = df.target_charcount;
             if (df.tags?.length && (!this.result.tags || this.result.tags.length === 0)) {
                 this.result.tags = [...df.tags];
             }

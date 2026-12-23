@@ -17,6 +17,8 @@ export interface DailyEntry {
 export interface WritingTrackerData {
     /** Daily word counts keyed by ISO date */
     history: Record<string, number>;
+    /** Daily character counts keyed by ISO date */
+    characterHistory?: Record<string, number>;
     /** Daily revision counts (absolute word changes — adds + deletes) keyed by ISO date */
     revisionHistory?: Record<string, number>;
     /** Daily added/deleted word counts keyed by local ISO date */
@@ -88,10 +90,14 @@ export interface SprintLogEntry {
 export class WritingTracker {
     /** Word count at the moment the session started – null until startSession() is called */
     private baselineWords: number | null = null;
+    /** Character count at the moment the session started */
+    private baselineCharacters: number | null = null;
     /** Timestamp the session started */
     private sessionStart: number = Date.now();
     /** Persisted daily history */
     private history: Record<string, number> = {};
+    /** Persisted daily character history */
+    private characterHistory: Record<string, number> = {};
     /** Persisted daily revision (absolute change) history */
     private revisionHistory: Record<string, number> = {};
     private changeHistory: Record<string, DailyChangeEntry> = {};
@@ -101,6 +107,8 @@ export class WritingTracker {
     private lastKnownTotal: number | null = null;
     /** Session words already flushed to daily history — avoids double-counting */
     private _flushedSessionWords = 0;
+    /** Session characters already flushed to daily history */
+    private _flushedSessionCharacters = 0;
 
     // ── Sprint state ───────────────────────────────────
     /** Whether a timed sprint is currently running */
@@ -119,15 +127,22 @@ export class WritingTracker {
      * as the baseline.  Also sanitises today's history entry if it looks
      * corrupted (from earlier 0-baseline bug).
      */
-    startSession(currentTotalWords: number): void {
+    startSession(currentTotalWords: number, currentTotalCharacters?: number): void {
         // If the project word count isn't available yet, don't start — keep
         // baseline null so getSessionWords / flushSession remain no-ops.
         // (flushSession has its own lazy-start fallback — see below.)
-        if (currentTotalWords <= 0) return;
-
-        this.baselineWords = currentTotalWords;
-        this.lastKnownTotal = currentTotalWords;
-        this.sessionStart = Date.now();
+        if (currentTotalWords > 0) {
+            this.baselineWords = currentTotalWords;
+            this.lastKnownTotal = currentTotalWords;
+            this.sessionStart = Date.now();
+        }
+        if (currentTotalCharacters !== undefined
+            && Number.isFinite(currentTotalCharacters)
+            && currentTotalCharacters >= 0) {
+            this.baselineCharacters = currentTotalCharacters;
+            this.sessionStart = Date.now();
+        }
+        if (currentTotalWords <= 0 && currentTotalCharacters === undefined) return;
 
         // Sanitise: if today's stored value is unreasonably large (≥ 90% of
         // the entire project AND more than 10,000 words), it's almost
@@ -135,11 +150,25 @@ export class WritingTracker {
         // (Issue #238 — the previous 50% threshold wiped legitimate data
         // for small/early-stage projects where a single productive day can
         // easily exceed half the manuscript.)
-        const today = this.todayKey();
-        const stored = this.history[today] || 0;
-        if (stored > 10_000 && stored >= currentTotalWords * 0.9) {
-            delete this.history[today];
+        if (currentTotalWords > 0) {
+            const today = this.todayKey();
+            const stored = this.history[today] || 0;
+            if (stored > 10_000 && stored >= currentTotalWords * 0.9) {
+                delete this.history[today];
+            }
         }
+    }
+
+    /** Characters written this session (0 if the character baseline is unavailable) */
+    getSessionCharacters(currentTotalCharacters: number): number {
+        if (this.baselineCharacters === null) {
+            if (Number.isFinite(currentTotalCharacters) && currentTotalCharacters >= 0) {
+                this.baselineCharacters = currentTotalCharacters;
+                this.sessionStart = Date.now();
+            }
+            return 0;
+        }
+        return Math.max(0, currentTotalCharacters - this.baselineCharacters);
     }
 
     /** Words written this session (0 if session not started yet) */
@@ -177,7 +206,20 @@ export class WritingTracker {
      * Safe to call multiple times — only the incremental difference since the
      * last flush is recorded, so daily history is never double-counted.
      */
-    flushSession(currentTotalWords: number): void {
+    flushSession(currentTotalWords: number, currentTotalCharacters?: number): void {
+        if (currentTotalCharacters !== undefined && Number.isFinite(currentTotalCharacters)) {
+            if (this.baselineCharacters === null) {
+                this.baselineCharacters = currentTotalCharacters;
+            }
+            const totalSessionCharacters = this.getSessionCharacters(currentTotalCharacters);
+            const characterIncrement = totalSessionCharacters - this._flushedSessionCharacters;
+            if (characterIncrement > 0) {
+                const today = this.todayKey();
+                this.characterHistory[today] = (this.characterHistory[today] || 0) + characterIncrement;
+                this._flushedSessionCharacters = totalSessionCharacters;
+            }
+        }
+
         // Issue #238 — lazy-start: if startSession() bailed because the
         // project word count wasn't available yet (scene scan not done at
         // layout-ready), start now so the session still records words.
@@ -212,6 +254,16 @@ export class WritingTracker {
     /** Get words written today */
     getTodayWords(): number {
         return this.history[this.todayKey()] || 0;
+    }
+
+    /** Get characters written today */
+    getTodayCharacters(): number {
+        return this.characterHistory[this.todayKey()] || 0;
+    }
+
+    /** Return the raw daily character history record (date→characters) */
+    getFullCharacterHistory(): Record<string, number> {
+        return { ...this.characterHistory };
     }
 
     /** Get revision volume for today (absolute word changes — adds + deletes) */
@@ -282,6 +334,18 @@ export class WritingTracker {
         return entries;
     }
 
+    /** Get the last N days of character history (most recent first) */
+    getRecentCharacterDays(count: number): DailyEntry[] {
+        const entries: DailyEntry[] = [];
+        const d = new Date();
+        for (let i = 0; i < count; i++) {
+            const key = this.dateKey(d);
+            entries.push({ date: key, words: this.characterHistory[key] || 0 });
+            d.setDate(d.getDate() - 1);
+        }
+        return entries;
+    }
+
     /** Current writing streak (consecutive days with > 0 words) */
     getStreak(): number {
         let streak = 0;
@@ -335,6 +399,20 @@ export class WritingTracker {
         return total;
     }
 
+    /** Characters written from Monday of the current week through today (inclusive). */
+    getThisWeekCharacters(): number {
+        const now = new Date();
+        const dow = now.getDay();
+        const daysSinceMonday = dow === 0 ? 6 : dow - 1;
+        let total = 0;
+        const d = new Date(now);
+        for (let i = 0; i <= daysSinceMonday; i++) {
+            total += this.characterHistory[this.dateKey(d)] || 0;
+            d.setDate(d.getDate() - 1);
+        }
+        return total;
+    }
+
     /** Words written from day 1 of the current calendar month through today. */
     getThisMonthWords(): number {
         const now = new Date();
@@ -343,6 +421,19 @@ export class WritingTracker {
         const d = new Date(now);
         for (let i = 0; i < day; i++) {
             total += this.history[this.dateKey(d)] || 0;
+            d.setDate(d.getDate() - 1);
+        }
+        return total;
+    }
+
+    /** Characters written from day 1 of the current calendar month through today. */
+    getThisMonthCharacters(): number {
+        const now = new Date();
+        const day = now.getDate();
+        let total = 0;
+        const d = new Date(now);
+        for (let i = 0; i < day; i++) {
+            total += this.characterHistory[this.dateKey(d)] || 0;
             d.setDate(d.getDate() - 1);
         }
         return total;
@@ -433,6 +524,7 @@ export class WritingTracker {
     exportData(): WritingTrackerData {
         return {
             history: { ...this.history },
+            characterHistory: { ...this.characterHistory },
             revisionHistory: { ...this.revisionHistory },
             changeHistory: this.getFullChangeHistory(),
             projectDeadline: this.projectDeadline || undefined,
@@ -444,6 +536,7 @@ export class WritingTracker {
     /** Import previously saved data */
     importData(data: WritingTrackerData | undefined): void {
         this.history = data?.history ? { ...data.history } : {};
+        this.characterHistory = data?.characterHistory ? { ...data.characterHistory } : {};
         this.revisionHistory = data?.revisionHistory ? { ...data.revisionHistory } : {};
         this.changeHistory = data?.changeHistory
             ? Object.fromEntries(Object.entries(data.changeHistory).map(([date, entry]) => [
@@ -458,8 +551,10 @@ export class WritingTracker {
         this.projectDeadlineIncludeWeekends = data?.projectDeadlineIncludeWeekends === true;
         this._sprintLog = data?.sprintLog ? [...data.sprintLog] : [];
         this.baselineWords = null;
+        this.baselineCharacters = null;
         this.lastKnownTotal = null;
         this._flushedSessionWords = 0;
+        this._flushedSessionCharacters = 0;
     }
 
     // ── Helpers ────────────────────────────────────────

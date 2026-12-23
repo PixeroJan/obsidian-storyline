@@ -133,6 +133,29 @@ export function toActChapterNumber(value: ActChapterValue): number {
     return isPureNumericActChapter(value) ? Number(value) : NaN;
 }
 
+/** Returns the standard act display with its optional project-defined label. */
+export function getActDisplayLabelWithCustomLabel(
+    act: ActChapterValue,
+    actLabels: Record<number, string>,
+): string {
+    const displayLabel = getActDisplayLabel(act);
+    const actNumber = toActChapterNumber(act);
+    const rawCustomLabel = Number.isFinite(actNumber) ? actLabels[actNumber] : undefined;
+    const customLabel = rawCustomLabel
+        ?.replace(/^(Act|Prologue|Epilogue)\s*\d*\s*[—:]\s*/i, '')
+        .trim();
+    return customLabel ? `${displayLabel} — ${customLabel}` : displayLabel;
+}
+
+/** Stable identity for grouping acts independently of their display labels. */
+export function getActGroupKey(act: ActChapterValue): string {
+    if (act === undefined || act === null || act === '') return 'missing';
+    const actNumber = toActChapterNumber(act);
+    return Number.isFinite(actNumber)
+        ? `number:${actNumber}`
+        : `string:${String(act).trim().toLocaleLowerCase()}`;
+}
+
 /**
  * Compare two act or chapter values for sorting.
  *

@@ -292,6 +292,7 @@ A dedicated character management system with rich profiles. Characters are acces
 
 #### Overview Grid
 - All characters displayed as **compact cards** with role badge, snippet, and completeness bar.
+- Character completion bars are hidden by default. Show them by turning off **Settings → General → Hide character completion bars**.
 - **Portrait images** — each card shows a circular portrait (64×64 px). Click the placeholder icon to add an image.
 - Cards are color-coded by role (protagonist, antagonist, supporting, minor, mentor, love interest).
 - **Unlinked characters** — characters mentioned in scenes but without a profile are listed separately with a one-click "Create" button.
@@ -400,31 +401,32 @@ A statistics dashboard organized into collapsible sections. Click any section he
 Section defaults can be set to expanded, collapsed, or remembered so the dashboard reopens with the sections arranged to your preference.
 
 #### 1. Project Overview (open by default)
-- **Word count progress** — actual vs. the book's word goal with a progress bar. Set **Book word goal** in this section; leave it blank to use Settings → Writing Goals → Project Word Goal.
+- **Project progress** — actual vs. the book or selected volume goal in the chosen Count unit. Word and character goals are separate; an unset character goal stays unset. Set a book/volume goal here or use Settings → Writing Goals for the global defaults.
 - **Sticky note exclusion** — corkboard sticky notes are excluded from scene totals, word/character totals, progress calculations, and Stats breakdowns.
 - **Estimated reading time** — calculated from total words.
-- **Pace projection** — words per day needed to hit your goal, with an estimated completion date.
+- **Pace projection** — words or characters per day needed to hit your selected goal, with an estimated completion date.
 
 #### Series overview (series books)
-- Appears when the active book belongs to a series. See combined series totals and each book's scenes, structure, status, and word-goal progress.
+- Appears when the active book belongs to a series. See combined series totals and each book's scenes, structure, status, and progress in the chosen Count unit.
 - Choose **Open book** on a row to switch to that book.
 
 #### 2. Writing Sprint (open by default)
 - **Session stats** — words written this session, duration, words per minute.
 - **Streak** — consecutive days with writing activity.
-- **Daily goal** — today's words vs. your daily target, with a progress bar.
-- **Progress rings** — three circular rings show progress toward your **Daily**, **Weekly** (Mon → today), and **Monthly** (day 1 → today) word goals. Each ring turns green when its goal is reached; the percentage label is uncapped, so you'll see "127%" if you blow past a target. Configure goals under Settings → Writing Goals.
+- **Daily goal** — today's words or characters vs. the matching target, with a progress bar when that goal is set.
+- **Progress rings** — rings show progress toward configured **Daily**, **Weekly** (Mon → today), and **Monthly** (day 1 → today) goals in the chosen Count unit. Character goals are optional and blank by default; changing units never converts word goals. Configure goals under Settings → Writing Goals.
 - **7-day sparkline** — miniature bar chart showing your last seven days of writing.
 
 #### 3. Writing History (collapsible)
-- **Daily bar chart** — words written per day, with a range selector: 7d, 30d, 90d, or All.
+- **Daily bar chart** — words or characters written per day, with a range selector: 7d, 30d, 90d, or All.
 - **Calendar heatmap** — switch from the trend chart to a year-at-a-glance calendar of daily writing activity. Month and weekday labels follow your operating system's language, and leap days are included.
-- Hover a bar or calendar day to see the date and word count.
+- Hover a bar or calendar day to see the date and count in the selected unit.
 
 #### 4. Progress Breakdown (collapsible)
 - **By status** — word counts for each status stage (idea → final).
 - **By chapter** — word count per chapter, with outlier highlighting for unusually short or long chapters.
-- **Chapter word goals** — set a word target for each numbered chapter and track actual words against it. Goals stay with their chapters when chapters are renumbered.
+- **Chapter goals** — set a separate word or character target for each numbered chapter. Stats compares the target with actuals in the selected Count unit; goals stay with their chapters when chapters are renumbered.
+- Arc Point exclusion applies to both chapter progress bars and goal totals; Arc Point scenes remain included in scene counts.
 - **Act balance** — stacked bars showing how evenly your acts are distributed.
 
 #### 5. Characters & World (collapsed by default)
@@ -515,6 +517,7 @@ A standalone sidebar panel that shows the full Inspector for the currently activ
 
 - **Info tab** *(since 1.10.14)* — a lightweight planning panel showing synopsis, status, POV, location, word count and notes at a glance. Use it when you want a quick overview without scrolling through the full Inspector.
 - **Auto-update** — follows the active editor file. Switch between scene files and the sidebar updates instantly.
+- **Scene selection** — when **Settings → General → Show scene details in right sidebar** is enabled, selecting scenes opens the sidebar. After you close it, scene selection leaves it closed; reopen it from Navigator or the command palette.
 - **Full Inspector** — all the same fields and editing capabilities as the main Inspector panel.
 - **Refresh on save** — when you modify a scene file in the editor, the sidebar refreshes to reflect changes (with a short delay to avoid conflicts).
 - **Non-intrusive** — lives in the right sidebar and doesn’t interfere with your main views.
@@ -591,7 +594,7 @@ These exclusions apply to scene cards, the inspector, the Writing Tracker, and e
 
 **Manual paragraph indentation** — The formatting toolbar and command palette provide **Indent First Line**, **No First-Line Indent**, and **Insert Inline Spacer**. The source markers are `{s:i}` (indent), `{s:n}` (no indent), and `{s:t}` (insert an inline spacer). At a prose paragraph's logical start, `Tab` writes `{s:i}`; at an interior caret it writes `{s:t}`. `Shift+Tab` cycles through indent, automatic, and no-indent states. To start code, insert a fenced code block with three backticks or use Obsidian's **Insert code block** command; Tab inside the code block retains Obsidian's native code indentation. Obsidian also retains native indentation in lists. These markers render in the editor and Reading view, are excluded from counts, and are interpreted in DOCX/HTML/PDF exports. Without a marker-aware renderer, they appear as literal Markdown text. Existing leading tabs are ambiguous with code and are not converted automatically. The width settings use Scribe-compatible keys: `tabIndent`, `inlineWidthMatchesTabIndent`, and `inlineIndentWidth`. Width preferences are local to each app; the Markdown markers do not carry a width, so set the same values in both apps for matching display.
 
-**Count unit: words or characters** *(since 1.10.31)* — A **Count unit for scene lengths** dropdown under **Settings → Scene Cards** lets you choose whether scene cards, the Timeline, and the Inspector show scene length in **Words** (default) or **Characters**. The character count is stored in a new `charcount` frontmatter field and applies the same exclusions as the word count. Handy for prose writers who track length in characters (e.g. Russian, Chinese, Japanese).
+**Count unit: words or characters** *(since 1.10.31)* — A **Count unit for scene lengths** dropdown under **Settings → Scene Cards** lets you choose whether scene cards, the Timeline, and the Inspector show scene length in **Words** (default) or **Characters**. Scene targets, chapter goals, project/volume goals, and daily/weekly/monthly goals use separate word and character values. Character targets are stored as `target_charcount`; they are not estimated from or converted from word targets. Character writing history is tracked separately so changing units does not mix history. The `charcount` actual uses the same exclusions as the word count. Handy for prose writers who track length in characters (e.g. Russian, Chinese, Japanese).
 
 **Default scene frontmatter** *(since 1.9.6)* — Universal Field Templates have an optional **Default value** that is auto-applied to newly created scenes (multi-select fields accept comma-separated defaults). In addition, **Settings → Default scene frontmatter** accepts a free-form YAML block whose keys are merged into every newly created scene's frontmatter. StoryLine-owned keys (`type`, `title`, `act`, `chapter`, `sequence`, `status`, `wordcount`, …) always win on conflict, so the default snippet can never overwrite the engine's own metadata.
 
@@ -845,7 +848,7 @@ Apply proven story structure templates to quickly scaffold your acts:
 4. **Custom Structure** — use the Custom Structure builder at the bottom of the modal to define your own number of acts, chapters per act, and scenes per chapter.
 5. **Save a custom beat sheet** — enter a Template name in the Custom Structure builder and click **Save as beat sheet**. The saved template appears in the Saved custom beat sheets section and is available from any project.
 6. **Apply or delete saved templates** from the Saved custom beat sheets section. Applying uses the same merge behavior as built-in templates and can optionally create placeholder scenes.
-7. **Act labels** appear on column headers (Board View) and timeline dividers (Timeline View).
+7. **Act labels** appear on Board column headers, Timeline dividers, Navigator act groups, and Plotlines groups, Subway dividers, and ending-scene choices. The numeric act values remain unchanged.
 8. **Edit labels inline** by clicking the label text on any act divider.
 9. To **add chapters**, use the "Add chapters" section in the same modal. Enter a range (e.g. "1-10") and click Add.
 10. **Seeing chapters**: After adding chapters, switch to Board View → **Kanban** mode → set "Group by" to **Chapter**. Chapters will appear as columns.
@@ -1872,10 +1875,12 @@ By default, StoryLine only scans files inside your project's folder structure (S
 | `Ctrl+Shift+7` | Switch to Locations view |
 | `Ctrl+Shift+N` | Quick-add a new scene |
 | `Ctrl+Shift+E` | Export project |
+| `Ctrl+B` / `Cmd+B` | Toggle bold in Manuscript editors |
+| `Ctrl+I` / `Cmd+I` | Toggle italic in Manuscript editors |
 | `Ctrl+Z` | Undo last scene change |
 | `Ctrl+Shift+Z` | Redo last scene change |
 
-All shortcuts can be customized in Obsidian's **Settings → Hotkeys**.
+StoryLine command shortcuts can be customized in Obsidian's **Settings → Hotkeys**. The bold and italic shortcuts work inside Manuscript editors.
 
 ---
 
@@ -1894,12 +1899,18 @@ Open **Settings → StoryLine** to configure:
 | Weekly Word Goal | Weekly writing target (Mon → today) | `7000` |
 | Monthly Word Goal | Monthly writing target (day 1 → today) | `30000` |
 | Project Word Goal | Word count goal for the whole project | `80000` |
+| Daily Character Goal | Optional daily character target | Unset |
+| Weekly Character Goal | Optional weekly character target | Unset |
+| Monthly Character Goal | Optional monthly character target | Unset |
+| Project Character Goal | Optional character target for the whole project | Unset |
 | Custom Location Types | User-defined types (Planet, Star System, Galaxy, …) for the Location Type dropdown | — |
 | Default View | Which view opens first | `Board` |
 | Color Coding | Card color mode (status / POV / emotion / act / tag) | `status` |
 | Color Scheme | Choose from 16 palettes (Catppuccin + Moods) or custom | `mocha` |
 | Tag Color Overrides | Per-tag color overrides shown as compact chips | — |
 | Show Word Counts | Display word counts on cards | On |
+| Show Scene Details in Right Sidebar | Open scene details when selecting a scene; manually closing the sidebar prevents automatic reopening | On |
+| Hide Character Completion Bars | Hide completion indicators on character overview cards | On |
 | Tab Indent | Width used by `{s:i}` paragraphs; Small (1em), Medium (1.5em), Large (2em), Extra-large (3em), Half inch, or Custom (px) | `1.5em` |
 | Match Inline Spacer Width to Tab Indent | Use `tabIndent` for `{s:t}` markers | On |
 | Inline Spacer Width | Width used by `{s:t}` when not matched; same presets and Custom (px) option as Tab Indent | `1.5em` |

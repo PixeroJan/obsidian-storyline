@@ -257,6 +257,7 @@ export class SceneInspectorView extends ItemView {
     }
 
     async onClose(): Promise<void> {
+        this.plugin.onSceneInspectorClosed();
         if (this.commentsEditorRefreshTimer !== null) {
             window.clearTimeout(this.commentsEditorRefreshTimer);
             this.commentsEditorRefreshTimer = null;

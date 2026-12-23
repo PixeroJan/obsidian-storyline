@@ -10,6 +10,7 @@ export interface SeriesBookSummary {
     project: StoryLineProject;
     scenes: number;
     words: number;
+    characters: number;
     acts: Set<string>;
     chapters: Set<string>;
     statuses: Map<string, number>;
@@ -114,6 +115,7 @@ export class SeriesManager {
             project,
             scenes: 0,
             words: 0,
+            characters: 0,
             acts: new Set(),
             chapters: new Set(),
             statuses: new Map(),
@@ -142,6 +144,7 @@ export class SeriesManager {
 
             if (excludeArcPoints && scene.arcAnchor) continue;
             summary.words += scene.wordcount ?? 0;
+            summary.characters += scene.charcount ?? 0;
         }
         return summary;
     }

@@ -8,7 +8,7 @@ import { SceneManager } from '../services/SceneManager';
 import { renderViewSwitcher } from '../components/ViewSwitcher';
 import { cloneSceneFilter, FiltersComponent } from '../components/Filters';
 import { applyMobileClass, isMobile, isPhone, isTablet } from '../components/MobileAdapter';
-import { buildFormattingToolbar } from '../components/FormattingToolbar';
+import { buildFormattingToolbar, toggleBold, toggleItalic } from '../components/FormattingToolbar';
 import { compareActChapter, getActDisplayLabel } from '../utils/actChapter';
 import SceneCardsPlugin from '../main';
 import { MANUSCRIPT_VIEW_TYPE } from '../constants';
@@ -804,6 +804,15 @@ export class ManuscriptView extends ItemView {
             // fire too late (after the view is being torn down), so we
             // also listen on the CM6 content element directly.
             if (cmContent) {
+                cmContent.addEventListener('keydown', (event: KeyboardEvent) => {
+                    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+                    const key = event.key.toLowerCase();
+                    if (key !== 'b' && key !== 'i') return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (key === 'b') toggleBold(this.getCmView(leaf));
+                    else toggleItalic(this.getCmView(leaf));
+                });
                 cmContent.addEventListener('blur', () => {
                     this.editingScenePath = filePath;
                     this.captureCurrentState();

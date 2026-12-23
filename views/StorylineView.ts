@@ -11,7 +11,11 @@ import { applyMobileClass } from '../components/MobileAdapter';
 import { enableDragToPan } from '../components/DragToPan';
 import { resolveTagColor, getPlotlineHSL, contrastTextColor } from '../settings';
 import { attachTooltip } from '../components/Tooltip';
-import { compareScenesByActChapter, getActDisplayLabel } from '../utils/actChapter';
+import {
+    compareScenesByActChapter,
+    getActDisplayLabelWithCustomLabel,
+    getActGroupKey,
+} from '../utils/actChapter';
 import { matchesArcScenePath, normalizePlotlineName } from '../services/ArcManager';
 import { runAsyncCallback } from '../utils/asyncCallback';
 import { applyStaticStyleClasses } from '../utils/staticStyles';
@@ -549,6 +553,7 @@ export class StorylineView extends ItemView {
         });
 
         const actEntries = [...acts.entries()].sort((a, b) => a[0] - b[0]);
+        const actLabels = this.sceneManager.getActLabels();
         for (let ai = 0; ai < actEntries.length; ai++) {
             const [actNum, cols] = actEntries[ai];
             const minCol = Math.min(...cols);
@@ -563,7 +568,7 @@ export class StorylineView extends ItemView {
             actLabel.setAttribute('font-size', '16');
             actLabel.setAttribute('font-weight', '700');
             actLabel.setAttribute('fill', 'var(--text-muted)');
-            actLabel.textContent = getActDisplayLabel(actNum).toUpperCase();
+            actLabel.textContent = getActDisplayLabelWithCustomLabel(actNum, actLabels).toUpperCase();
             svg.appendChild(actLabel);
 
             // Vertical divider line before this act group (clear, visible)
@@ -809,10 +814,9 @@ export class StorylineView extends ItemView {
         const section = container.createDiv('storyline-section');
         const tagColors = this.plugin.settings.tagColors || {};
         const scheme = this.plugin.settings.colorScheme;
-        const plotlineIdx = allScenes.reduce((tags, s) => {
-            (s.tags || []).forEach(t => { if (!tags.includes(t)) tags.push(t); });
-            return tags;
-        }, [] as string[]).sort().indexOf(plotline);
+        const stableColorOrder = this.sceneManager.queryService.getAllTags()
+            .sort((left, right) => left.localeCompare(right));
+        const plotlineIdx = stableColorOrder.indexOf(plotline);
         const plotlineColor = resolveTagColor(plotline, Math.max(0, plotlineIdx), scheme, tagColors, getPlotlineHSL(this.plugin.settings));
 
         // Collapsible header
@@ -979,8 +983,11 @@ export class StorylineView extends ItemView {
             attr: { 'aria-label': `Ending scene for ${plotline}` },
         });
         endingSelect.createEl('option', { value: '', text: 'Active' });
+        const endingActLabels = this.sceneManager.getActLabels();
         for (const scene of taggedScenes) {
-            const act = scene.act !== undefined ? `${getActDisplayLabel(scene.act)} · ` : '';
+            const act = scene.act !== undefined
+                ? `${getActDisplayLabelWithCustomLabel(scene.act, endingActLabels)} · `
+                : '';
             const sequence = scene.sequence !== undefined ? `${scene.sequence}. ` : '';
             endingSelect.createEl('option', {
                 value: scene.filePath,
@@ -1009,16 +1016,27 @@ export class StorylineView extends ItemView {
         });
 
         // Group scenes by act for visual flow
-        const actGroups = new Map<string, Scene[]>();
+        const actGroups = new Map<string, { label: string; scenes: Scene[] }>();
+        const actLabels = this.sceneManager.getActLabels();
         for (const scene of scenes) {
-            const actKey = scene.act !== undefined ? getActDisplayLabel(scene.act) : 'No Act';
-            if (!actGroups.has(actKey)) actGroups.set(actKey, []);
-            actGroups.get(actKey)!.push(scene);
+            const hasAct = scene.act !== undefined && scene.act !== null && scene.act !== '';
+            const actKey = getActGroupKey(scene.act);
+            let group = actGroups.get(actKey);
+            if (!group) {
+                group = {
+                    label: hasAct
+                        ? getActDisplayLabelWithCustomLabel(scene.act, actLabels)
+                        : 'No Act',
+                    scenes: [],
+                };
+                actGroups.set(actKey, group);
+            }
+            group.scenes.push(scene);
         }
 
-        if (actGroups.size > 1 || (actGroups.size === 1 && !actGroups.has('No Act'))) {
+        if (actGroups.size > 1 || (actGroups.size === 1 && !actGroups.has(getActGroupKey(undefined)))) {
             // Show scenes grouped by act with a visual flow
-            for (const [actLabel, actScenes] of actGroups) {
+            for (const { label: actLabel, scenes: actScenes } of actGroups.values()) {
                 const actGroup = body.createDiv('plotline-act-group');
                 actGroup.createSpan({ cls: 'plotline-act-label', text: actLabel });
                 const flow = actGroup.createDiv('storyline-flow');

@@ -560,6 +560,7 @@ export class SceneManager implements ISceneStore {
                 actLabels: {},
                 chapterLabels: {},
                 chapterWordGoals: {},
+                chapterCharGoals: {},
                 actDescriptions: {},
                 chapterDescriptions: {},
                 filterPresets: [],
@@ -844,6 +845,9 @@ export class SceneManager implements ISceneStore {
                 wordGoal: Number.isSafeInteger(Number(fm.wordGoal)) && Number(fm.wordGoal) > 0
                     ? Number(fm.wordGoal)
                     : undefined,
+                charGoal: Number.isSafeInteger(Number(fm.charGoal)) && Number(fm.charGoal) > 0
+                    ? Number(fm.charGoal)
+                    : undefined,
                 volumes: normalizedVolumes.volumes,
                 volumeIdSeq: normalizedVolumes.volumeIdSeq,
                 description: content.slice(fmMatch[0].length).trim(),
@@ -859,6 +863,11 @@ export class SceneManager implements ISceneStore {
                 chapterLabels: (fm.chapterLabels && typeof fm.chapterLabels === 'object') ? Object.fromEntries(Object.entries(fm.chapterLabels).map(([k, v]) => [Number(k), String(v)])) : {},
                 chapterWordGoals: fm.chapterWordGoals && typeof fm.chapterWordGoals === 'object'
                     ? Object.fromEntries(Object.entries(fm.chapterWordGoals)
+                        .map(([key, value]) => [Number(key), typeof value === 'number' || typeof value === 'string' ? Number(value) : NaN] as const)
+                        .filter(([chapter, goal]) => Number.isSafeInteger(chapter) && chapter > 0 && Number.isSafeInteger(goal) && goal > 0))
+                    : {},
+                chapterCharGoals: fm.chapterCharGoals && typeof fm.chapterCharGoals === 'object'
+                    ? Object.fromEntries(Object.entries(fm.chapterCharGoals)
                         .map(([key, value]) => [Number(key), typeof value === 'number' || typeof value === 'string' ? Number(value) : NaN] as const)
                         .filter(([chapter, goal]) => Number.isSafeInteger(chapter) && chapter > 0 && Number.isSafeInteger(goal) && goal > 0))
                     : {},
@@ -2050,6 +2059,12 @@ export class SceneManager implements ISceneStore {
                 delete this._activeProject.chapterWordGoals[ch];
             }
 
+            const charGoal = this._activeProject.chapterCharGoals?.[ch];
+            if (charGoal !== undefined) {
+                this._activeProject.chapterCharGoals[newCh] = charGoal;
+                delete this._activeProject.chapterCharGoals[ch];
+            }
+
             // Move scenes
             for (const scene of this.scenes.values()) {
                 if (Number(scene.chapter) === ch) {
@@ -2071,6 +2086,9 @@ export class SceneManager implements ISceneStore {
         }
         if (this._activeProject.chapterWordGoals?.[chapterNumber] !== undefined) {
             delete this._activeProject.chapterWordGoals[chapterNumber];
+        }
+        if (this._activeProject.chapterCharGoals?.[chapterNumber] !== undefined) {
+            delete this._activeProject.chapterCharGoals[chapterNumber];
         }
         await this.saveProjectFrontmatter(this._activeProject);
     }
@@ -2124,6 +2142,12 @@ export class SceneManager implements ISceneStore {
             if (wordGoal !== undefined) {
                 this._activeProject.chapterWordGoals[newCh] = wordGoal;
                 delete this._activeProject.chapterWordGoals[ch];
+            }
+
+            const charGoal = this._activeProject.chapterCharGoals?.[ch];
+            if (charGoal !== undefined) {
+                this._activeProject.chapterCharGoals[newCh] = charGoal;
+                delete this._activeProject.chapterCharGoals[ch];
             }
 
             // Move scenes
@@ -2199,6 +2223,11 @@ export class SceneManager implements ISceneStore {
         return this._activeProject?.chapterWordGoals ?? {};
     }
 
+    /** Get all chapter character goals */
+    getChapterCharGoals(): Record<number, number> {
+        return this._activeProject?.chapterCharGoals ?? {};
+    }
+
     /** Set or clear a chapter's word goal */
     async setChapterWordGoal(chapterNumber: number, wordGoal?: number): Promise<void> {
         if (!this._activeProject || !Number.isSafeInteger(chapterNumber) || chapterNumber < 1) return;
@@ -2207,6 +2236,18 @@ export class SceneManager implements ISceneStore {
             delete this._activeProject.chapterWordGoals[chapterNumber];
         } else {
             this._activeProject.chapterWordGoals[chapterNumber] = wordGoal;
+        }
+        await this.saveProjectFrontmatter(this._activeProject);
+    }
+
+    /** Set or clear a chapter's character goal */
+    async setChapterCharGoal(chapterNumber: number, charGoal?: number): Promise<void> {
+        if (!this._activeProject || !Number.isSafeInteger(chapterNumber) || chapterNumber < 1) return;
+        if (charGoal !== undefined && (!Number.isSafeInteger(charGoal) || charGoal < 1)) return;
+        if (charGoal === undefined) {
+            delete this._activeProject.chapterCharGoals[chapterNumber];
+        } else {
+            this._activeProject.chapterCharGoals[chapterNumber] = charGoal;
         }
         await this.saveProjectFrontmatter(this._activeProject);
     }
@@ -2724,6 +2765,11 @@ export class SceneManager implements ISceneStore {
         } else {
             delete existingFm.wordGoal;
         }
+        if (typeof project.charGoal === 'number' && Number.isSafeInteger(project.charGoal) && project.charGoal > 0) {
+            existingFm.charGoal = project.charGoal;
+        } else {
+            delete existingFm.charGoal;
+        }
 
         if (project.bookId) {
             existingFm.bookId = project.bookId;
@@ -2787,6 +2833,11 @@ export class SceneManager implements ISceneStore {
             existingFm.chapterWordGoals = project.chapterWordGoals;
         } else {
             delete existingFm.chapterWordGoals;
+        }
+        if (Object.keys(project.chapterCharGoals).length > 0) {
+            existingFm.chapterCharGoals = project.chapterCharGoals;
+        } else {
+            delete existingFm.chapterCharGoals;
         }
 
         // Act descriptions

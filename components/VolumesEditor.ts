@@ -68,6 +68,18 @@ class VolumesEditor extends Modal {
                         text.onChange(value => { volume.wordGoal = value.trim() ? value : undefined; });
                     });
                 new Setting(row)
+                    .setName('Character goal')
+                    .addText(text => {
+                        text.setPlaceholder('Optional')
+                            .setValue(typeof volume.charGoal === 'string' || typeof volume.charGoal === 'number'
+                                ? String(volume.charGoal)
+                                : '');
+                        text.inputEl.type = 'number';
+                        text.inputEl.min = '1';
+                        text.inputEl.step = '1';
+                        text.onChange(value => { volume.charGoal = value.trim() ? value : undefined; });
+                    });
+                new Setting(row)
                     .setName('Deadline')
                     .addText(text => text
                         .setPlaceholder('YYYY-MM-DD')
@@ -118,6 +130,10 @@ class VolumesEditor extends Modal {
                 if (goal !== undefined && (!Number.isSafeInteger(goal) || goal <= 0)) {
                     issues.push(`Volume ${volume.title || index + 1} needs a positive whole-number word goal.`);
                 }
+                const charGoal = volume.charGoal === undefined ? undefined : Number(volume.charGoal);
+                if (charGoal !== undefined && (!Number.isSafeInteger(charGoal) || charGoal <= 0)) {
+                    issues.push(`Volume ${volume.title || index + 1} needs a positive whole-number character goal.`);
+                }
                 const deadline = deadlineInputValue(volume.deadline);
                 const deadlineDate = new Date(`${deadline}T00:00:00.000Z`);
                 if (deadline && (!/^\d{4}-\d{2}-\d{2}$/.test(deadline)
@@ -137,6 +153,7 @@ class VolumesEditor extends Modal {
                 title: volume.title.trim(),
                 acts: parsedActs.get(volume.id) ?? [],
                 wordGoal: volume.wordGoal === undefined ? undefined : Number(volume.wordGoal),
+                charGoal: volume.charGoal === undefined ? undefined : Number(volume.charGoal),
                 deadline: deadlineInputValue(volume.deadline) || undefined,
             })), this.volumeIdSeq).volumes;
             this.project.volumeIdSeq = this.volumeIdSeq;

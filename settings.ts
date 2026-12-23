@@ -639,6 +639,8 @@ export interface SceneCardsSettings {
     researchActiveType: string | null;
     /** Remembered Character overview sort mode */
     characterSortBy: 'name' | 'modified' | 'created' | 'role' | 'manual';
+    /** Hide field-completion indicators on character overview cards. */
+    hideCharacterCompletionBar: boolean;
     autoOpenNavigator: boolean;
     /** Open selected scene details in the right sidebar instead of the current view's inspector. */
     showSceneDetailsInSidebar: boolean;
@@ -669,6 +671,10 @@ export interface SceneCardsSettings {
     weeklyWordGoal: number;
     monthlyWordGoal: number;
     projectWordGoal: number;
+    dailyCharacterGoal?: number;
+    weeklyCharacterGoal?: number;
+    monthlyCharacterGoal?: number;
+    projectCharacterGoal?: number;
 
     // Custom location types (user-defined)
     customLocationTypes?: string[];
@@ -904,7 +910,7 @@ export interface SceneCardsSettings {
      */
     warnOnCrossBookMove?: boolean;
 
-    /** Count unit for scene length displays: 'words' (default) or 'chars'. */
+    /** Count unit for scene lengths and Stats goals/history: words or chars. */
     countUnit?: 'words' | 'chars';
     /** Scribe-compatible CSS length for explicit per-paragraph Tab indentation. */
     tabIndent?: string;
@@ -1032,6 +1038,7 @@ export const DEFAULT_SETTINGS: SceneCardsSettings = {
     researchActiveTag: null,
     researchActiveType: null,
     characterSortBy: 'name',
+    hideCharacterCompletionBar: true,
     autoOpenNavigator: true,
     showSceneDetailsInSidebar: true,
     showNotesInKanban: false,
@@ -1237,6 +1244,16 @@ export class SceneCardsSettingTab extends PluginSettingTab {
                 .setValue(this.plugin.settings.showSceneDetailsInSidebar ?? true)
                 .onChange(async (value) => {
                     this.plugin.settings.showSceneDetailsInSidebar = value;
+                    await this.plugin.saveSettings();
+                }));
+
+        new Setting(generalBody)
+            .setName('Hide character completion bars')
+            .setDesc('Hide the field-completion indicator on character overview cards.')
+            .addToggle(toggle => toggle
+                .setValue(this.plugin.settings.hideCharacterCompletionBar ?? true)
+                .onChange(async (value) => {
+                    this.plugin.settings.hideCharacterCompletionBar = value;
                     await this.plugin.saveSettings();
                 }));
 
@@ -1813,6 +1830,21 @@ export class SceneCardsSettingTab extends PluginSettingTab {
                 }));
 
         new Setting(writingBody)
+            .setName('Daily character goal')
+            .setDesc('Optional target number of characters per day; leave blank to disable')
+            .addText(text => {
+                text.inputEl.type = 'number';
+                text.inputEl.min = '1';
+                text.inputEl.step = '1';
+                text.setValue(this.plugin.settings.dailyCharacterGoal ? String(this.plugin.settings.dailyCharacterGoal) : '')
+                    .onChange(async value => {
+                        const goal = value.trim() ? Number(value) : undefined;
+                        this.plugin.settings.dailyCharacterGoal = goal && Number.isSafeInteger(goal) && goal > 0 ? goal : undefined;
+                        await this.plugin.saveSettings();
+                    });
+            });
+
+        new Setting(writingBody)
             .setName('Weekly word goal')
             .setDesc('Target number of words per week (monday — today, shown in stats view)')
             .addText(text => text
@@ -1822,6 +1854,21 @@ export class SceneCardsSettingTab extends PluginSettingTab {
                     this.plugin.settings.weeklyWordGoal = Number(value) || 7000;
                     await this.plugin.saveSettings();
                 }));
+
+        new Setting(writingBody)
+            .setName('Weekly character goal')
+            .setDesc('Optional target number of characters per week; leave blank to disable')
+            .addText(text => {
+                text.inputEl.type = 'number';
+                text.inputEl.min = '1';
+                text.inputEl.step = '1';
+                text.setValue(this.plugin.settings.weeklyCharacterGoal ? String(this.plugin.settings.weeklyCharacterGoal) : '')
+                    .onChange(async value => {
+                        const goal = value.trim() ? Number(value) : undefined;
+                        this.plugin.settings.weeklyCharacterGoal = goal && Number.isSafeInteger(goal) && goal > 0 ? goal : undefined;
+                        await this.plugin.saveSettings();
+                    });
+            });
 
         new Setting(writingBody)
             .setName('Monthly word goal')
@@ -1835,6 +1882,21 @@ export class SceneCardsSettingTab extends PluginSettingTab {
                 }));
 
         new Setting(writingBody)
+            .setName('Monthly character goal')
+            .setDesc('Optional target number of characters per calendar month; leave blank to disable')
+            .addText(text => {
+                text.inputEl.type = 'number';
+                text.inputEl.min = '1';
+                text.inputEl.step = '1';
+                text.setValue(this.plugin.settings.monthlyCharacterGoal ? String(this.plugin.settings.monthlyCharacterGoal) : '')
+                    .onChange(async value => {
+                        const goal = value.trim() ? Number(value) : undefined;
+                        this.plugin.settings.monthlyCharacterGoal = goal && Number.isSafeInteger(goal) && goal > 0 ? goal : undefined;
+                        await this.plugin.saveSettings();
+                    });
+            });
+
+        new Setting(writingBody)
             .setName('Project word goal')
             .setDesc('Target total words for the active project (shown in stats view)')
             .addText(text => text
@@ -1844,6 +1906,21 @@ export class SceneCardsSettingTab extends PluginSettingTab {
                     this.plugin.settings.projectWordGoal = Number(value) || 80000;
                     await this.plugin.saveSettings();
                 }));
+
+        new Setting(writingBody)
+            .setName('Project character goal')
+            .setDesc('Optional target total characters for the active project; leave blank to disable')
+            .addText(text => {
+                text.inputEl.type = 'number';
+                text.inputEl.min = '1';
+                text.inputEl.step = '1';
+                text.setValue(this.plugin.settings.projectCharacterGoal ? String(this.plugin.settings.projectCharacterGoal) : '')
+                    .onChange(async value => {
+                        const goal = value.trim() ? Number(value) : undefined;
+                        this.plugin.settings.projectCharacterGoal = goal && Number.isSafeInteger(goal) && goal > 0 ? goal : undefined;
+                        await this.plugin.saveSettings();
+                    });
+            });
 
         const deadline = this.plugin.writingTracker.getProjectDeadline();
         new Setting(writingBody)
@@ -1922,7 +1999,7 @@ export class SceneCardsSettingTab extends PluginSettingTab {
         // ── Count unit (words vs characters) ──
         new Setting(writingBody)
             .setName('Count unit for scene lengths')
-            .setDesc('Choose whether scene cards, the timeline, and the inspector display scene length in words or characters. Useful for prose writers who track length in characters (e.g. Russian, chinese, japanese).')
+            .setDesc('Choose words or characters for scene lengths and stats goal/history displays. Character goals are separate and are never converted from word goals.')
             .addDropdown(dropdown => {
                 dropdown.addOption('words', 'Words');
                 dropdown.addOption('chars', 'Characters');

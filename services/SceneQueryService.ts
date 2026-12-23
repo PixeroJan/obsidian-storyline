@@ -302,14 +302,7 @@ export class SceneQueryService {
                 totalChars += charCount;
                 const targetWords = scene.target_wordcount || 0;
                 totalTargetWords += targetWords;
-                // Estimate target character count: if charcount exists and target_wordcount exists,
-                // compute the char-to-word ratio and apply to target. Otherwise use charcount.
-                if (targetWords > 0 && wordCount > 0) {
-                    const ratio = charCount / wordCount;
-                    totalTargetChars += Math.round(targetWords * ratio);
-                } else if (charCount > 0) {
-                    totalTargetChars += charCount;
-                }
+                totalTargetChars += scene.target_charcount || 0;
             }
 
             // Acts

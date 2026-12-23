@@ -129,6 +129,8 @@ export interface Scene {
     charcount?: number;
     /** Target word count */
     target_wordcount?: number;
+    /** Target character count */
+    target_charcount?: number;
     /** Tags for plotlines, themes, etc. */
     tags?: string[];
     /** Scenes that set up this scene (file paths or titles) */
@@ -254,18 +256,17 @@ export type ViewType = 'board' | 'timeline' | 'storyline' | 'character' | 'stats
 
 /**
  * Build the human-readable length label for a scene, honouring the user's
- * `countUnit` setting ('words' or 'chars'). Returns e.g. `"1234 words"` or
- * `"5678 chars"`. When a target word count is supplied and the unit is words,
- * the label reads `"1234 / 800 words"`; for chars the target is omitted
- * (targets are word-based).
+ * `countUnit` setting ('words' or 'chars'). Returns the matching actual and
+ * target values when a target is set for the selected unit.
  */
 export function formatSceneLength(
-    scene: Pick<Scene, 'wordcount' | 'charcount' | 'target_wordcount'>,
+    scene: Pick<Scene, 'wordcount' | 'charcount' | 'target_wordcount' | 'target_charcount'>,
     unit: 'words' | 'chars' = 'words',
 ): string {
     if (unit === 'chars') {
         const chars = scene.charcount ?? 0;
-        return `${chars} chars`;
+        const target = scene.target_charcount;
+        return target ? `${chars} / ${target} chars` : `${chars} chars`;
     }
     const wc = scene.wordcount ?? 0;
     const target = scene.target_wordcount;
@@ -281,7 +282,7 @@ export interface SceneTemplate {
     /** Short description shown in the UI */
     description?: string;
     /** Default field values pre-filled when this template is selected */
-    defaultFields: Partial<Pick<Scene, 'status' | 'emotion' | 'tags' | 'conflict' | 'target_wordcount'>>;
+    defaultFields: Partial<Pick<Scene, 'status' | 'emotion' | 'tags' | 'conflict' | 'target_wordcount' | 'target_charcount'>>;
     /** Body text inserted into the scene file */
     bodyTemplate: string;
 }

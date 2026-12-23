@@ -170,6 +170,7 @@ export class MetadataParser {
             wordcount: this.countWords(body, wordcountLocale),
             charcount: this.countChars(body),
             target_wordcount: frontmatter.target_wordcount,
+            target_charcount: frontmatter.target_charcount,
             tags: frontmatter.tags || [],
             setup_scenes: this.parseStringArray(frontmatter.setup_scenes),
             payoff_scenes: this.parseStringArray(frontmatter.payoff_scenes),
@@ -340,6 +341,13 @@ export class MetadataParser {
                 } else {
                     delete frontmatter[key];
                 }
+                continue;
+            }
+            if (key === 'notesFile') {
+                const path = coerceString(value).trim();
+                const serialized = _writeSceneFieldsAsWikilinks ? toWikilink(path) : path;
+                if (serialized) frontmatter[key] = serialized;
+                else delete frontmatter[key];
                 continue;
             }
             if (key === 'location') {

@@ -140,7 +140,7 @@ export class HelpView extends ItemView {
             for (const textNode of textNodes) {
                 const text = textNode.nodeValue || '';
                 const normalizedText = text.toLocaleLowerCase();
-                const fragment = content.ownerDocument.createDocumentFragment();
+                const fragment = createFragment();
                 let cursor = 0;
                 let matchIndex = normalizedText.indexOf(query);
 

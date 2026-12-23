@@ -4,7 +4,7 @@ import type SceneCardsPlugin from '../main';
 import { ManuscriptView } from './ManuscriptView';
 import { attachTooltip } from '../components/Tooltip';
 import { SceneCardComponent } from '../components/SceneCard';
-import { compareActChapter, getActDisplayLabel } from '../utils/actChapter';
+import { compareActChapter, getActDisplayLabelWithCustomLabel, getActGroupKey } from '../utils/actChapter';
 import { SceneManager } from '../services/SceneManager';
 import { MANUSCRIPT_VIEW_TYPE, NAVIGATOR_VIEW_TYPE } from '../constants';
 import { Scene, getStatusOrder, resolveStatusCfg } from '../models/Scene';
@@ -374,23 +374,35 @@ export class NavigatorView extends ItemView {
     private renderGroupedByAct(scenes: Scene[]): void {
         if (!this.listEl) return;
 
-        const groups = new Map<string, Scene[]>();
+        const groups = new Map<string, { label: string; scenes: Scene[] }>();
+        const actLabels = this.sceneManager.getActLabels();
         for (const scene of scenes) {
-            const act = scene.act !== undefined ? getActDisplayLabel(scene.act) : 'Ungrouped';
-            if (!groups.has(act)) groups.set(act, []);
-            groups.get(act)!.push(scene);
+            const hasAct = scene.act !== undefined && scene.act !== null && scene.act !== '';
+            const groupKey = getActGroupKey(scene.act);
+            let group = groups.get(groupKey);
+            if (!group) {
+                group = {
+                    label: hasAct
+                        ? getActDisplayLabelWithCustomLabel(scene.act, actLabels)
+                        : 'Ungrouped',
+                    scenes: [],
+                };
+                groups.set(groupKey, group);
+            }
+            group.scenes.push(scene);
         }
 
         // If all scenes are ungrouped, don't show headers
-        if (groups.size === 1 && groups.has('Ungrouped')) {
+        if (groups.size === 1 && groups.has(getActGroupKey(undefined))) {
             for (const scene of scenes) {
                 this.renderSceneRow(this.listEl!, scene);
             }
             return;
         }
 
-        for (const [act, actScenes] of groups) {
-            const isCollapsed = this.collapsedActs.has(act);
+        for (const [groupKey, group] of groups) {
+            const { label: act, scenes: actScenes } = group;
+            const isCollapsed = this.collapsedActs.has(groupKey);
 
             const header = this.listEl!.createDiv('sl-nav-act-header');
             const toggle = header.createSpan('sl-nav-act-toggle');
@@ -400,10 +412,10 @@ export class NavigatorView extends ItemView {
             count.textContent = `${actScenes.length}`;
 
             header.addEventListener('click', () => {
-                if (this.collapsedActs.has(act)) {
-                    this.collapsedActs.delete(act);
+                if (this.collapsedActs.has(groupKey)) {
+                    this.collapsedActs.delete(groupKey);
                 } else {
-                    this.collapsedActs.add(act);
+                    this.collapsedActs.add(groupKey);
                 }
                 this.renderList();
             });

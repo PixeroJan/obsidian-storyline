@@ -123,6 +123,10 @@ export default class SceneCardsPlugin extends Plugin {
     private openViewsRefreshGeneration = 0;
     /** Single-flight refresh queue; prevents overlapping disk/index pipelines. */
     private openViewsRefreshPromise: Promise<void> | null = null;
+    /** Single-flight open prevents rapid scene selections creating duplicate inspector leaves. */
+    private sceneInspectorOpenPromise: Promise<void> | null = null;
+    /** A manually closed inspector stays closed until explicitly opened again. */
+    private sceneInspectorDismissed = false;
     private queuedOpenViewsRefreshRequested = false;
     private queuedOpenViewsRefreshReloadScenes = false;
     private queuedOpenViewsRefreshPaths = new Set<string>();
@@ -397,7 +401,7 @@ export default class SceneCardsPlugin extends Plugin {
 
                 // Initialize writing tracker from per-project System/stats.json
                 const stats = this.sceneManager.queryService.getStatistics();
-                this.writingTracker.startSession(stats.totalWords);
+                this.writingTracker.startSession(stats.totalWords, stats.totalChars);
 
                 // Issue #238 — periodic autosave of writing stats so a crash or
                 // force-quit no longer loses the whole session. A debounced save
@@ -1357,7 +1361,7 @@ export default class SceneCardsPlugin extends Plugin {
             if (this.writingTracker.isSprintRunning()) {
                 this.writingTracker.stopSprint(stats.totalWords);
             }
-            this.writingTracker.flushSession(stats.totalWords);
+            this.writingTracker.flushSession(stats.totalWords, stats.totalChars);
             void this.saveProjectSystemData();
         } catch (e) {
             console.warn('[StoryLine] final writing-stats flush failed', e);
@@ -2196,7 +2200,7 @@ export default class SceneCardsPlugin extends Plugin {
             try {
                 if (!this.sceneManager?.activeProject) return;
                 const stats = this.sceneManager.queryService.getStatistics();
-                this.writingTracker.flushSession(stats.totalWords);
+                this.writingTracker.flushSession(stats.totalWords, stats.totalChars);
                 void this.saveProjectSystemData();
             } catch (e) {
                 console.warn('[StoryLine] writing-stats autosave failed', e);
@@ -2520,18 +2524,32 @@ export default class SceneCardsPlugin extends Plugin {
      * Open the Scene Details inspector in the right sidebar.
      * If already open, just reveal it.
      */
-    async openSceneInspector(filePath?: string): Promise<void> {
+    async openSceneInspector(filePath?: string, force = false): Promise<void> {
         const { workspace } = this.app;
+        if (!filePath || force) this.sceneInspectorDismissed = false;
         const existing = workspace.getLeavesOfType(SCENE_INSPECTOR_VIEW_TYPE);
         if (existing.length > 0) {
             workspace.revealLeaf(existing[0]);
             if (filePath) workspace.trigger('storyline:scene-focus', filePath);
             return;
         }
+        if (filePath && this.sceneInspectorDismissed) return;
+        if (this.sceneInspectorOpenPromise) {
+            await this.sceneInspectorOpenPromise;
+            return this.openSceneInspector(filePath, force);
+        }
         const leaf = workspace.getRightLeaf(false);
         if (leaf) {
-            await leaf.setViewState({ type: SCENE_INSPECTOR_VIEW_TYPE, active: true });
-            workspace.revealLeaf(leaf);
+            const opening = leaf.setViewState({ type: SCENE_INSPECTOR_VIEW_TYPE, active: true })
+                .then(() => workspace.revealLeaf(leaf));
+            this.sceneInspectorOpenPromise = opening;
+            try {
+                await opening;
+            } finally {
+                if (this.sceneInspectorOpenPromise === opening) {
+                    this.sceneInspectorOpenPromise = null;
+                }
+            }
             if (filePath) workspace.trigger('storyline:scene-focus', filePath);
         }
     }
@@ -2569,11 +2587,15 @@ export default class SceneCardsPlugin extends Plugin {
     }
 
     private async focusCommentInSidebar(filePath: string, commentId: string): Promise<void> {
-        await this.openSceneInspector(filePath);
+        await this.openSceneInspector(filePath, true);
         const leaf = this.app.workspace.getLeavesOfType(SCENE_INSPECTOR_VIEW_TYPE)[0];
         if (leaf?.view instanceof SceneInspectorView) {
             leaf.view.selectComment(filePath, commentId);
         }
+    }
+
+    onSceneInspectorClosed(): void {
+        this.sceneInspectorDismissed = true;
     }
 
     /**
@@ -3058,7 +3080,7 @@ export default class SceneCardsPlugin extends Plugin {
         // Flush writing tracker so daily stats update in real-time
         try {
             const stats = this.sceneManager.queryService.getStatistics();
-            this.writingTracker.flushSession(stats.totalWords);
+            this.writingTracker.flushSession(stats.totalWords, stats.totalChars);
         } catch { /* project may not be set yet */ }
 
         const viewTypes = [

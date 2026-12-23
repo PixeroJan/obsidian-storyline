@@ -10617,15 +10617,40 @@ body.theme-dark .location-field-input.dropdown {
 /* Custom fields row */
 .codex-custom-field-row {
     display: flex;
-    align-items: center;
-    gap: 6px;
+    flex-direction: column;
+    gap: 3px;
 }
-.codex-custom-field-row .codex-field-label {
-    flex-shrink: 0; min-width: 0; max-width: 140px;
-    display: inline-block;
+.codex-custom-field-label-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+}
+.codex-custom-field-label-row .codex-field-label,
+.character-custom-field-row .codex-custom-field-label-row .character-field-label,
+.location-custom-field-row .codex-custom-field-label-row .location-field-label {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
     margin-bottom: 0;
 }
-.codex-custom-field-row .codex-field-input { flex: 1; min-width: 0; }
+.codex-custom-field-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-left: auto;
+    flex-shrink: 0;
+}
+.codex-custom-field-row .codex-field-input,
+.character-custom-field-row .character-field-input,
+.location-custom-field-row .location-field-input,
+.codex-custom-field-row .codex-field-textarea,
+.character-custom-field-row .character-field-textarea,
+.location-custom-field-row .location-field-textarea {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+}
 
 /* Multi-select widget used inside custom-section fields (v1.10.17). Compact
    pills + a free-form text input. Comma-friendly storage on save. */
@@ -13908,6 +13933,7 @@ body.sl-focus-active-global.sl-focus-dim-text .markdown-source-view.mod-cm6 .cm-
     does NOT give it `flex:1` by default. */
 .workspace-leaf.sl-scene-inspector-leaf > .workspace-leaf-content {
     flex: 9999 1 auto;
+    min-width: 0;
     min-height: 0;
     height: 100%;
 }
@@ -13920,6 +13946,7 @@ body.sl-focus-active-global.sl-focus-dim-text .markdown-source-view.mod-cm6 .cm-
 }
 .view-content.sl-scene-inspector-host {
     flex: 1 1 auto;
+    min-width: 0;
     min-height: 0;
     height: 100%;
     padding: 0;
@@ -13929,6 +13956,7 @@ body.sl-focus-active-global.sl-focus-dim-text .markdown-source-view.mod-cm6 .cm-
 }
 .sl-scene-inspector-sidebar {
     flex: 1 1 auto;
+    min-width: 0;
     min-height: 0;
     height: 100%;
     display: flex;
@@ -13992,6 +14020,7 @@ body.sl-focus-active-global.sl-focus-dim-text .markdown-source-view.mod-cm6 .cm-
 .sl-inspector-panels {
     position: relative;
     flex: 1 1 auto;
+    min-width: 0;
     min-height: 0;
     overflow: hidden;
 }
@@ -14002,6 +14031,7 @@ body.sl-focus-active-global.sl-focus-dim-text .markdown-source-view.mod-cm6 .cm-
     display: block;
     position: absolute;
     inset: 0;
+    min-width: 0;
     overflow-y: auto;
     box-sizing: border-box;
 }

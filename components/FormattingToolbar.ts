@@ -60,8 +60,8 @@ export function buildFormattingToolbar(
     sep();
 
     // ── Inline formatting ──
-    btn('bold', 'Bold', () => wrapSelection(getCm(), '**', '**'));
-    btn('italic', 'Italic', () => wrapSelection(getCm(), '*', '*'));
+    btn('bold', 'Bold', () => toggleBold(getCm()));
+    btn('italic', 'Italic', () => toggleItalic(getCm()));
     btn('strikethrough', 'Strikethrough', () => wrapSelection(getCm(), '~~', '~~'));
     btn('underline', 'Underline', () => wrapSelection(getCm(), '<u>', '</u>'));
     btn('highlighter', 'Highlight', () => wrapSelection(getCm(), '==', '=='));
@@ -109,6 +109,14 @@ export function buildFormattingToolbar(
 }
 
 // ── Formatting helpers ─────────────────────────────────
+
+export function toggleBold(cm: EditorView | null): void {
+    wrapSelection(cm, '**', '**');
+}
+
+export function toggleItalic(cm: EditorView | null): void {
+    wrapSelection(cm, '*', '*');
+}
 
 function wrapSelection(cm: EditorView | null, prefix: string, suffix: string): void {
     if (!cm) return;

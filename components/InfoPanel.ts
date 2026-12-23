@@ -232,10 +232,11 @@ export class InfoPanelComponent {
 
     private renderWordCountRow(scene: Scene): void {
         const row = this.container.createDiv('sl-info-row');
-        row.createSpan({ cls: 'sl-info-label', text: 'Words' });
+        const useChars = this.plugin.settings.countUnit === 'chars';
+        row.createSpan({ cls: 'sl-info-label', text: useChars ? 'Characters' : 'Words' });
         const value = row.createSpan({ cls: 'sl-info-value' });
-        const current = scene.wordcount ?? 0;
-        const target = scene.target_wordcount;
+        const current = useChars ? scene.charcount ?? 0 : scene.wordcount ?? 0;
+        const target = useChars ? scene.target_charcount : scene.target_wordcount;
         value.setText(target ? `${current} / ${target}` : `${current}`);
     }
 

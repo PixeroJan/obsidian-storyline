@@ -1,12 +1,13 @@
 {
   "name": "obsidian-storyline",
-  "version": "1.11.22",
+  "version": "1.11.23",
   "description": "Transform your vault into a powerful book planning and writingtool with StoryLine",
   "main": "main.js",
   "scripts": {
     "dev": "node esbuild.config.mjs",
     "build": "node esbuild.config.mjs production",
     "test:chapter-counts": "node --test tests/chapterWordCounts.test.mjs",
+    "test:writing-tracker": "node --test tests/writingTracker.test.mjs",
     "lint:obsidian": "eslint \"**/*.ts\"",
     "lint:css": "stylelint styles.css"
   },

@@ -4,6 +4,7 @@ export interface VolumeDefinition {
     title: string;
     acts: number[];
     wordGoal?: unknown;
+    charGoal?: unknown;
     deadline?: unknown;
 }
 

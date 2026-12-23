@@ -542,7 +542,6 @@ export class PlotgridView extends ItemView {
         this.inspectorEl = this.wrapperEl.createDiv('story-line-inspector-panel');
         applyStaticStyleClasses(this.inspectorEl, [{ property: "display", className: "sl-generated-style-display-none" }]);
         const sceneManager = this.plugin?.sceneManager as SceneManager | undefined;
-        const plotlineColorResolver: PlotlineColorResolver | null = makePlotlineColorResolver(this.plugin, 'plotgrid');
         if (sceneManager && this.plugin) {
             this.inspectorComponent = new InspectorComponent(
                 this.inspectorEl,
@@ -970,6 +969,7 @@ export class PlotgridView extends ItemView {
         // ── Determine which rows are visible (filter support) ──
         // Also build a sort-order index if the user changed the sort dropdown
         const sceneManager = this.plugin?.sceneManager as SceneManager | undefined;
+        const plotlineColorResolver: PlotlineColorResolver | null = makePlotlineColorResolver(this.plugin, 'plotgrid');
         const activeProject = sceneManager?.activeProject;
         const hasFilter = this.currentFilter && Object.keys(this.currentFilter).some(
             k => { const v = (this.currentFilter as unknown as Record<string, unknown>)[k]; return v !== undefined && v !== '' && !(Array.isArray(v) && v.length === 0); }

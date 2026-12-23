@@ -1,5 +1,5 @@
 import type { Character, CharacterRelation } from '../models/Character';
-import { inferCategoryForType } from '../models/Character';
+import { getInverseRelationType, inferCategoryForType } from '../models/Character';
 import type { CodexEntry } from '../models/Codex';
 import { normalizeEntityRelations } from '../models/EntityRelation';
 import type { CharacterManager } from './CharacterManager';
@@ -21,7 +21,7 @@ function relationKey(relation: CharacterRelation): string {
 }
 
 function inverseType(relation: CharacterRelation): string {
-    return relation.inverseType || relation.type;
+    return getInverseRelationType(relation.type, relation.inverseType);
 }
 
 export class EntityRelationshipService {

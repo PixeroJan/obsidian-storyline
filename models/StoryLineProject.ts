@@ -25,6 +25,8 @@ export interface StoryLineProject {
     created: string;
     /** Optional word-count goal for this book; falls back to the global setting when unset. */
     wordGoal?: number;
+    /** Optional character-count goal for this book; falls back to the global setting when unset. */
+    charGoal?: number;
         /** Optional act groups persisted in project frontmatter for Scribe compatibility. */
         volumes: VolumeDefinition[];
         /** Highest generated volume number ever used by this project. */
@@ -65,6 +67,8 @@ export interface StoryLineProject {
     chapterLabels: Record<number, string>;
     /** Word goals for chapters (chapter number → target word count) */
     chapterWordGoals: Record<number, number>;
+    /** Character goals for chapters (chapter number → target character count) */
+    chapterCharGoals: Record<number, number>;
     /** Optional descriptions for acts (act number → description text) */
     actDescriptions: Record<number, string>;
     /** Optional descriptions for chapters (chapter number → description text) */

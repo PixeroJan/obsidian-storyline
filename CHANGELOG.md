@@ -7,6 +7,25 @@ If StoryLine helps your writing, please consider buying me a coffee. Donations k
 
 [![Donate with PayPal](https://www.paypalobjects.com/en_US/i/btn/btn_donate_LG.gif)](https://www.paypal.com/donate?hosted_button_id=A2N2LE7EUBL3A)
 
+## Version 1.11.23
+
+### Bug Fixes
+
+- **Arc Point chapter totals** *(#365)* - Apply Arc Point word-count exclusion consistently to chapter progress bars and goal totals while retaining scene counts.
+- **Scene Details in split views** *(#366)* - Prevent duplicate inspector panes, keep the sidebar closed after dismissal until explicitly reopened, and prevent the inline Board/Timeline Inspector from resurfacing when sidebar mode is enabled.
+- **Reciprocal relationships** *(#367)* - Create the correct inverse relationship when linking a parent and child.
+- **Character aliases** *(#368)* - Preserve aliases as YAML lists when saving character edits.
+- **Plotline colors** *(#370)* - Keep colors consistent across Plotlines, the Subway map, and Timeline.
+- **Plotgrid sync** *(#371)* - Fix sync failures with tag columns and linked scene cards enabled.
+
+### Improvements
+
+- **Act labels in Navigator and Plotlines** *(#364)* - Show project act labels in Navigator groups, Plotlines groups, Subway dividers, and ending-scene choices while keeping act values numeric.
+- **Manuscript formatting shortcuts** *(#369)* - Support Ctrl/Cmd+B and Ctrl/Cmd+I in embedded manuscript editors.
+- **Character completion bars** *(#372)* - Add a setting to hide completion bars, hidden by default.
+- **Custom field controls** *(#375)* - Place field actions beside field labels, matching the built-in field layout.
+- **Character-count goals** *(Discussion #373)* - Add independent character targets for scenes, chapters, books, volumes, and daily, weekly, and monthly writing goals. Stats follows the selected Count unit and tracks character history separately without converting existing word goals.
+
 ## Version 1.11.22
 
 ### Bug Fixes

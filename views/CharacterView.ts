@@ -674,19 +674,20 @@ export class CharacterView extends ItemView {
             stats.createSpan({ cls: 'character-stat-none', text: 'No scenes yet' });
         }
 
-        // Completeness indicator
-        const filled = CHARACTER_CATEGORIES.reduce((acc, cat) =>
-            acc + cat.fields.filter(f => {
-                const val = char[f.key];
-                return val !== undefined && val !== null && val !== '';
-            }).length, 0);
-        const totalFields = CHARACTER_CATEGORIES.reduce((acc, cat) => acc + cat.fields.length, 0);
-        const pct = Math.round((filled / totalFields) * 100);
-        const completeness = card.createDiv('character-card-completeness');
-        const bar = completeness.createDiv('character-completeness-bar');
-        const fill = bar.createDiv('character-completeness-fill');
-        applyStaticStyleClasses(fill, [], { width: `${pct}%` });
-        completeness.createSpan({ cls: 'character-completeness-label', text: `${pct}% complete` });
+        if (!this.plugin.settings.hideCharacterCompletionBar) {
+            const filled = CHARACTER_CATEGORIES.reduce((acc, cat) =>
+                acc + cat.fields.filter(f => {
+                    const val = char[f.key];
+                    return val !== undefined && val !== null && val !== '';
+                }).length, 0);
+            const totalFields = CHARACTER_CATEGORIES.reduce((acc, cat) => acc + cat.fields.length, 0);
+            const pct = Math.round((filled / totalFields) * 100);
+            const completeness = card.createDiv('character-card-completeness');
+            const bar = completeness.createDiv('character-completeness-bar');
+            const fill = bar.createDiv('character-completeness-fill');
+            applyStaticStyleClasses(fill, [], { width: `${pct}%` });
+            completeness.createSpan({ cls: 'character-completeness-label', text: `${pct}% complete` });
+        }
 
         // Prop & location tags extracted from character fields
         const overrides = this.plugin.settings.tagTypeOverrides;

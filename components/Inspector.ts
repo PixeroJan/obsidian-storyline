@@ -104,7 +104,7 @@ export class InspectorComponent {
      * Whether the inspector panel is currently visible
      */
     isVisible(): boolean {
-        return this.container.style.display !== 'none';
+        return this.currentScene !== null;
     }
 
     /**
@@ -529,13 +529,19 @@ export class InspectorComponent {
 
         const targetGroup = wcRow.createDiv();
         targetGroup.createSpan({ cls: 'inspector-label', text: 'Target' });
-        const targetInput = targetGroup.createEl('input', { attr: { type: 'number', placeholder: String(this.plugin.settings.defaultTargetWordCount || '') } });
+        const targetInput = targetGroup.createEl('input', { attr: { type: 'number', placeholder: useChars ? '' : String(this.plugin.settings.defaultTargetWordCount || '') } });
         styleInput(targetInput);
-        targetInput.value = scene.target_wordcount ? String(scene.target_wordcount) : '';
+        const currentTarget = useChars ? scene.target_charcount : scene.target_wordcount;
+        targetInput.value = currentTarget ? String(currentTarget) : '';
         targetInput.addEventListener('change',  () => runAsyncCallback(async () => {
             const val = targetInput.value.trim() ? Number(targetInput.value) : undefined;
-            await this.sceneManager.updateScene(scene.filePath, { target_wordcount: val });
-            scene.target_wordcount = val;
+            if (useChars) {
+                await this.sceneManager.updateScene(scene.filePath, { target_charcount: val });
+                scene.target_charcount = val;
+            } else {
+                await this.sceneManager.updateScene(scene.filePath, { target_wordcount: val });
+                scene.target_wordcount = val;
+            }
         }));
 
         // ── Tags / Plotlines (autocomplete tag-pill input) ──
