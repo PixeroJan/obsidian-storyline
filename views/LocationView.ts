@@ -10,6 +10,7 @@ import {
     LocationFieldCategory, LocationFieldDef,
 } from '../models/Location';
 import { SceneManager } from '../services/SceneManager';
+import { parseSceneLocations } from '../services/MetadataParser';
 import { renderEntityReferencesPanel } from '../components/EntityReferencesPanel';
 import { LocationManager } from '../services/LocationManager';
 import { renderViewSwitcher } from '../components/ViewSwitcher';
@@ -37,6 +38,11 @@ import type { CodexVisualGroup } from '../settings';
 import { isSectionCollapsed, rememberSectionState } from '../settings';
 import { runAsyncCallback } from '../utils/asyncCallback';
 import { applyStaticStyleClasses } from '../utils/staticStyles';
+
+function scenesAtLocation(scenes: Scene[], name: string): Scene[] {
+    const lowerName = name.toLowerCase();
+    return scenes.filter(scene => parseSceneLocations(scene.location).some(location => location.toLowerCase() === lowerName));
+}
 
 /**
  * Location View — hierarchical World → Location browser with inline editing.
@@ -619,8 +625,7 @@ export class LocationView extends ItemView {
         this.renderLocationGroupSelect(header, loc, visualGroups);
 
         // Scene count for this location
-        const locLower = loc.name.toLowerCase();
-        const sceneCount = scenes.filter(s => s.location?.toLowerCase() === locLower).length;
+        const sceneCount = scenesAtLocation(scenes, loc.name).length;
         if (sceneCount > 0) {
             header.createSpan({ cls: 'location-tree-count', text: `${sceneCount} sc` });
         }
@@ -754,8 +759,7 @@ export class LocationView extends ItemView {
         obsidian.setIcon(icon, 'map-pin');
         header.createSpan({ cls: 'location-tree-name', text: name });
 
-        const locLower = name.toLowerCase();
-        const sceneCount = scenes.filter(s => s.location?.toLowerCase() === locLower).length;
+        const sceneCount = scenesAtLocation(scenes, name).length;
         if (sceneCount > 0) {
             header.createSpan({ cls: 'location-tree-count', text: `${sceneCount} sc` });
         }
@@ -2007,7 +2011,9 @@ export class LocationView extends ItemView {
 
         // Collect scenes across all locations in this world
         const locNames = new Set(locations.map(l => l.name.toLowerCase()));
-        const worldScenes = scenes.filter(s => s.location && locNames.has(s.location.toLowerCase()));
+        const worldScenes = scenes.filter(scene =>
+            parseSceneLocations(scene.location).some(location => locNames.has(location.toLowerCase()))
+        );
         this.renderStat(statGrid, String(worldScenes.length), 'Scenes');
 
         // Location list
@@ -2039,8 +2045,7 @@ export class LocationView extends ItemView {
             undefined,
             { field: 'sequence', direction: 'asc' }
         );
-        const locLower = loc.name.toLowerCase();
-        const locScenes = scenes.filter(s => s.location?.toLowerCase() === locLower);
+        const locScenes = scenesAtLocation(scenes, loc.name);
 
         // Stats
         const statsBox = container.createDiv('location-side-stats');
