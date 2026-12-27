@@ -33,28 +33,43 @@ function panel() {
         text, createDiv: create, createSpan: create,
         createEl(tag, options) { return create.call(this, options); },
         addEventListener() {},
+        setAttribute() {},
+        setCssStyles() {},
+        classList: { add() {} },
     };
 }
 
-for (const location of [['Airport'], ['Airport', 'Gate 1']]) {
-    test(`Boarding appears at ${location.join(' and ')} and counts once in the world`, () => {
+for (const location of [['Airport'], ['Airport', 'Gate 1'], 'Paris, France']) {
+    const names = Array.isArray(location) ? location : [location];
+    test(`Boarding appears at ${names.join(' and ')} and counts once in the world`, () => {
         const metadata = JSON.stringify({ type: 'scene', title: 'Boarding', location });
         const scene = MetadataParser.parseContent(`---\n${metadata}\n---`, 'Boarding.md');
         const view = Object.create(LocationView.prototype);
         view.plugin = {};
+        view.collapsedTreeNodes = new Set();
         view.sceneManager = { getAllScenes: () => [scene], queryService: { getFilteredScenes: () => [scene] } };
         view.locationManager = {
             getChildLocations: () => [],
-            getLocationsForWorld: () => [{ name: 'Airport' }, { name: 'Gate 1' }],
+            getLocationsForWorld: () => names.map(name => ({ name })),
         };
-        for (const name of location) {
-            const container = panel();
-            view.renderLocationSidePanel(container, { name });
-            assert.deepEqual(container.text.slice(1, 4), ['1', 'Scenes', 'Scenes here']);
-            assert.ok(container.text.includes('Boarding'));
-        }
         const world = panel();
         view.renderWorldSidePanel(world, { name: 'Earth' });
-        assert.deepEqual(world.text.slice(3, 5), ['1', 'Scenes']);
+        for (const name of names) {
+            const container = panel();
+            view.renderLocationSidePanel(container, { name });
+            const tree = panel();
+            view.renderLocationNode(tree, { name }, [scene], 0);
+            assert.deepEqual({
+                panel: container.text.slice(1, 4),
+                listed: container.text.includes('Boarding'),
+                tree: tree.text,
+                world: world.text.slice(3, 5),
+            }, {
+                panel: ['1', 'Scenes', 'Scenes here'],
+                listed: true,
+                tree: [name, '1 sc'],
+                world: ['1', 'Scenes'],
+            });
+        }
     });
 }

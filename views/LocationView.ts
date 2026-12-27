@@ -39,9 +39,13 @@ import { isSectionCollapsed, rememberSectionState } from '../settings';
 import { runAsyncCallback } from '../utils/asyncCallback';
 import { applyStaticStyleClasses } from '../utils/staticStyles';
 
-function scenesAtLocation(scenes: Scene[], name: string): Scene[] {
-    const lowerName = name.toLowerCase();
-    return scenes.filter(scene => parseSceneLocations(scene.location).some(location => location.toLowerCase() === lowerName));
+function scenesAtLocations(scenes: Scene[], names: string[]): Scene[] {
+    const lowerNames = new Set(names.map(name => name.toLowerCase()));
+    return scenes.filter(({ location }) => {
+        // A comma can also be part of a single profile name, e.g. "Paris, France".
+        if (location && lowerNames.has(location.toLowerCase())) return true;
+        return parseSceneLocations(location).some(name => lowerNames.has(name.toLowerCase()));
+    });
 }
 
 /**
@@ -625,7 +629,7 @@ export class LocationView extends ItemView {
         this.renderLocationGroupSelect(header, loc, visualGroups);
 
         // Scene count for this location
-        const sceneCount = scenesAtLocation(scenes, loc.name).length;
+        const sceneCount = scenesAtLocations(scenes, [loc.name]).length;
         if (sceneCount > 0) {
             header.createSpan({ cls: 'location-tree-count', text: `${sceneCount} sc` });
         }
@@ -759,7 +763,7 @@ export class LocationView extends ItemView {
         obsidian.setIcon(icon, 'map-pin');
         header.createSpan({ cls: 'location-tree-name', text: name });
 
-        const sceneCount = scenesAtLocation(scenes, name).length;
+        const sceneCount = scenesAtLocations(scenes, [name]).length;
         if (sceneCount > 0) {
             header.createSpan({ cls: 'location-tree-count', text: `${sceneCount} sc` });
         }
@@ -2010,10 +2014,7 @@ export class LocationView extends ItemView {
         this.renderStat(statGrid, String(locations.length), 'Locations');
 
         // Collect scenes across all locations in this world
-        const locNames = new Set(locations.map(l => l.name.toLowerCase()));
-        const worldScenes = scenes.filter(scene =>
-            parseSceneLocations(scene.location).some(location => locNames.has(location.toLowerCase()))
-        );
+        const worldScenes = scenesAtLocations(scenes, locations.map(l => l.name));
         this.renderStat(statGrid, String(worldScenes.length), 'Scenes');
 
         // Location list
@@ -2045,7 +2046,7 @@ export class LocationView extends ItemView {
             undefined,
             { field: 'sequence', direction: 'asc' }
         );
-        const locScenes = scenesAtLocation(scenes, loc.name);
+        const locScenes = scenesAtLocations(scenes, [loc.name]);
 
         // Stats
         const statsBox = container.createDiv('location-side-stats');
