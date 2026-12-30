@@ -3097,6 +3097,21 @@ body.sl-auto-hide-tab-labels .story-line-view-switcher.sl-collapsed .story-line-
     color: var(--sc-text-muted);
 }
 
+.storyline-color-btn {
+    position: relative;
+}
+
+.storyline-color-input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    opacity: 0;
+    pointer-events: none;
+}
+
 .storyline-action-btn:hover {
     color: var(--sc-text);
     background: var(--background-modifier-hover);

@@ -317,7 +317,7 @@ A dedicated character management system with rich profiles. Characters are acces
 - **Image picker** — choose to import an image from your computer (saved into `<Project>/Images/`), pick an existing vault image, or remove the current image.
 - All fields show grey **placeholder text** that disappears when you type.
 - **Auto-save** — changes are saved automatically after a short delay (no manual save needed).
-- **Show in StoryLine** — when editing a character’s markdown file in a regular Obsidian tab, right-click and choose **Show in StoryLine** (or use the command palette) to jump back to the character’s detail panel. This also works for location and codex entry files.
+- **Show in StoryLine** — when editing a character’s markdown file in a regular Obsidian tab, right-click and choose **Show in StoryLine** or search for **Show entity details** in the command palette. This also works for location and codex entry files.
 - **Side panel** shows:
   - Scene count, word count, and POV scene count.
   - Intensity curve graph for scenes featuring this character.

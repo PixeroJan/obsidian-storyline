@@ -835,14 +835,16 @@ export class StorylineView extends ItemView {
 
         // Color picker button
         const colorBtn = actions.createEl('button', {
-            cls: 'clickable-icon storyline-action-btn',
+            cls: 'clickable-icon storyline-action-btn storyline-color-btn',
             attr: { 'aria-label': 'Change plotline color', title: 'Change color' }
         });
         const colorIcon = colorBtn.createSpan();
         obsidian.setIcon(colorIcon, 'palette');
         // Hidden native color input
-        const colorInput = colorBtn.createEl('input', { type: 'color' }) as HTMLInputElement;
-        applyStaticStyleClasses(colorInput, [{ property: "position", className: "sl-generated-style-position-absolute" }, { property: "width", className: "sl-generated-style-width-0" }, { property: "height", className: "sl-generated-style-height-0" }, { property: "opacity", className: "sl-generated-style-opacity-0" }, { property: "overflow", className: "sl-generated-style-overflow-hidden" }]);
+        const colorInput = colorBtn.createEl('input', {
+            type: 'color',
+            cls: 'storyline-color-input',
+        }) as HTMLInputElement;
         colorInput.value = plotlineColor || '#888888';
         colorBtn.addEventListener('click', (e) => {
             e.stopPropagation();

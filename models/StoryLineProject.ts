@@ -164,4 +164,21 @@ export function deriveProjectFoldersFromFilePath(
         researchFolder: `${baseFolder}/Research`,
     };
 }
+
+export function deriveSeriesFolderFromFilePath(filePath: string, seriesId?: string): string | null {
+    const baseFolder = deriveProjectFoldersFromFilePath(filePath).baseFolder.replace(/\\/g, '/');
+    const parentSegments = baseFolder.split('/').filter(Boolean).slice(0, -1);
+    if (parentSegments.length === 0) return null;
+
+    const normalizedSeriesId = seriesId?.trim().toLowerCase();
+    if (normalizedSeriesId) {
+        for (let index = parentSegments.length - 1; index >= 0; index--) {
+            if (parentSegments[index].toLowerCase() === normalizedSeriesId) {
+                return parentSegments.slice(0, index + 1).join('/');
+            }
+        }
+    }
+
+    return parentSegments.join('/');
+}
  

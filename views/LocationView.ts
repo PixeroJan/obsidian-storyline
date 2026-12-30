@@ -10,6 +10,7 @@ import {
     LocationFieldCategory, LocationFieldDef,
 } from '../models/Location';
 import { SceneManager } from '../services/SceneManager';
+import { parseSceneLocations } from '../services/MetadataParser';
 import { renderEntityReferencesPanel } from '../components/EntityReferencesPanel';
 import { LocationManager } from '../services/LocationManager';
 import { renderViewSwitcher } from '../components/ViewSwitcher';
@@ -37,6 +38,15 @@ import type { CodexVisualGroup } from '../settings';
 import { isSectionCollapsed, rememberSectionState } from '../settings';
 import { runAsyncCallback } from '../utils/asyncCallback';
 import { applyStaticStyleClasses } from '../utils/staticStyles';
+
+function scenesAtLocations(scenes: Scene[], names: string[]): Scene[] {
+    const lowerNames = new Set(names.map(name => name.toLowerCase()));
+    return scenes.filter(({ location }) => {
+        // A comma can also be part of a single profile name, e.g. "Paris, France".
+        if (location && lowerNames.has(location.toLowerCase())) return true;
+        return parseSceneLocations(location).some(name => lowerNames.has(name.toLowerCase()));
+    });
+}
 
 /**
  * Location View — hierarchical World → Location browser with inline editing.
@@ -619,8 +629,7 @@ export class LocationView extends ItemView {
         this.renderLocationGroupSelect(header, loc, visualGroups);
 
         // Scene count for this location
-        const locLower = loc.name.toLowerCase();
-        const sceneCount = scenes.filter(s => s.location?.toLowerCase() === locLower).length;
+        const sceneCount = scenesAtLocations(scenes, [loc.name]).length;
         if (sceneCount > 0) {
             header.createSpan({ cls: 'location-tree-count', text: `${sceneCount} sc` });
         }
@@ -754,8 +763,7 @@ export class LocationView extends ItemView {
         obsidian.setIcon(icon, 'map-pin');
         header.createSpan({ cls: 'location-tree-name', text: name });
 
-        const locLower = name.toLowerCase();
-        const sceneCount = scenes.filter(s => s.location?.toLowerCase() === locLower).length;
+        const sceneCount = scenesAtLocations(scenes, [name]).length;
         if (sceneCount > 0) {
             header.createSpan({ cls: 'location-tree-count', text: `${sceneCount} sc` });
         }
@@ -2006,8 +2014,7 @@ export class LocationView extends ItemView {
         this.renderStat(statGrid, String(locations.length), 'Locations');
 
         // Collect scenes across all locations in this world
-        const locNames = new Set(locations.map(l => l.name.toLowerCase()));
-        const worldScenes = scenes.filter(s => s.location && locNames.has(s.location.toLowerCase()));
+        const worldScenes = scenesAtLocations(scenes, locations.map(l => l.name));
         this.renderStat(statGrid, String(worldScenes.length), 'Scenes');
 
         // Location list
@@ -2039,8 +2046,7 @@ export class LocationView extends ItemView {
             undefined,
             { field: 'sequence', direction: 'asc' }
         );
-        const locLower = loc.name.toLowerCase();
-        const locScenes = scenes.filter(s => s.location?.toLowerCase() === locLower);
+        const locScenes = scenesAtLocations(scenes, [loc.name]);
 
         // Stats
         const statsBox = container.createDiv('location-side-stats');

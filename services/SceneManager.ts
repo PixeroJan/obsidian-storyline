@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-argument, @typescript-eslint/no-unnecessary-type-assertion -- Obsidian's API surface and several untyped third-party libraries force dynamic dispatch; matching enable at end of file */
-import { StoryLineProject, deriveProjectFolders, deriveProjectFoldersFromFilePath } from '../models/StoryLineProject';
+import { StoryLineProject, deriveProjectFolders, deriveProjectFoldersFromFilePath, deriveSeriesFolderFromFilePath } from '../models/StoryLineProject';
 import { MetadataParser, setWordcountLocale, setSceneTitleToStemMap } from './MetadataParser';
 import { normalizeStoryLineLocale, resolveLocale, DEFAULT_STORYLINE_LOCALE, AUTO_DETECT_LOCALE, type StoryLineLocale } from '../utils/locale';
 import { UndoManager } from './UndoManager';
@@ -243,12 +243,10 @@ export class SceneManager implements ISceneStore {
      * Only meaningful when the active project has a seriesId.
      */
     getSeriesCodexFolder(): string {
-        if (this._activeProject) {
-            const base = deriveProjectFoldersFromFilePath(this._activeProject.filePath).baseFolder;
-            const parentDir = base.substring(0, base.lastIndexOf('/'));
-            return normalizePath(`${parentDir}/Codex`);
-        }
-        return `${this.plugin.settings.storyLineRoot}/Codex`;
+        const seriesFolder = this.getSeriesFolder();
+        return seriesFolder
+            ? normalizePath(`${seriesFolder}/Codex`)
+            : `${this.plugin.settings.storyLineRoot}/Codex`;
     }
 
     /**
@@ -256,11 +254,9 @@ export class SceneManager implements ISceneStore {
      * Only meaningful when the active project has a seriesId.
      */
     getSeriesFolder(): string | null {
-        if (this._activeProject?.seriesId || this._activeProject?.seriesUuid) {
-            const base = deriveProjectFoldersFromFilePath(this._activeProject.filePath).baseFolder;
-            return base.substring(0, base.lastIndexOf('/'));
-        }
-        return null;
+        const project = this._activeProject;
+        if (!project?.seriesId && !project?.seriesUuid) return null;
+        return deriveSeriesFolderFromFilePath(project.filePath, project.seriesId);
     }
 
     /**

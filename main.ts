@@ -918,7 +918,7 @@ export default class SceneCardsPlugin extends Plugin {
         // and navigates to the appropriate detail panel.
         this.addCommand({
             id: 'show-entity-details',
-            name: 'Show in details view',
+            name: 'Show entity details',
             checkCallback: (checking) => {
                 const file = this.app.workspace.getActiveFile();
                 if (!file) return false;
@@ -2788,7 +2788,6 @@ export default class SceneCardsPlugin extends Plugin {
                     this.characterManager.addFile(content, fp);
                 } catch { /* skip unreadable */ }
             }
-            await this.characterManager.reconcileAliasFiles([localCharFolder], this.settings.characterAliases);
         }
 
         const localLocFolder = this.sceneManager.getProjectLocalLocationFolder();
@@ -3194,6 +3193,12 @@ export default class SceneCardsPlugin extends Plugin {
                 return true;
             }
         } catch { /* project folders may not be ready during startup */ }
+
+        const seriesFolder = this.sceneManager.getSeriesFolder();
+        if (seriesFolder && this.isPathInside(
+            normalized,
+            normalizePath(`${seriesFolder}/Research`),
+        )) return true;
 
         return this.getConfiguredExtraFolderPaths().some(folder => this.isPathInside(normalized, folder));
     }

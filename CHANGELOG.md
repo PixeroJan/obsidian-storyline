@@ -7,6 +7,17 @@ If StoryLine helps your writing, please consider buying me a coffee. Donations k
 
 [![Donate with PayPal](https://www.paypalobjects.com/en_US/i/btn/btn_donate_LG.gif)](https://www.paypal.com/donate?hosted_button_id=A2N2LE7EUBL3A)
 
+## Version 1.11.24
+
+### Bug Fixes
+
+- **Mobile editor selection** *(#377)* - Avoid selection-triggered Focus Text decoration updates on mobile.
+- **Research** *(#378)* - Offer a clear-filter action when active filters hide all posts, and refresh the open Research view when synced files in the shared series Research folder change.
+- **Character aliases** *(#379)* - Keep canonical-name profiles and prevent alias reconciliation from trashing character files.
+- **Multi-location scenes** *(#380; PR #381)* - List and count scenes under each assigned location, including comma-bearing single location names.
+- **Plotline color picker** *(#382)* - Keep the native color picker anchored to its button while scrolling.
+- **Series Codex** *(#383)* - Resolve nested series folders from the series ID and expose the entity-details command in the palette.
+
 ## Version 1.11.23
 
 ### Bug Fixes
@@ -62,7 +73,7 @@ If StoryLine helps your writing, please consider buying me a coffee. Donations k
 
 ## Version 1.11.19
 
-### Bug Fixes
+- **Show in StoryLine** — Right-click any character, location, or codex entry file (in the file explorer, tab header, or editor) and choose **Show in StoryLine** to jump directly to its detail panel. In the command palette, search for **Show entity details**. The command auto-detects whether the file is a character, location, or codex entry and opens the correct view.
 
 - **Series locations** *(#350)* - Honor the selected Location when creating a series.
 

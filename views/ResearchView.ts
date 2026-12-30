@@ -219,12 +219,29 @@ export class ResearchView extends ItemView {
         }
 
         if (posts.length === 0) {
+            const hasFilters = Boolean(this.searchQuery || this.activeTag || this.activeType);
             container.createDiv({
                 cls: 'sl-research-empty',
                 text: this.searchQuery || this.activeTag || this.activeType
                     ? 'No matching posts.'
                     : 'No research posts yet. Click + to create one.',
             });
+            if (hasFilters) {
+                const clearFiltersBtn = container.createEl('button', {
+                    cls: 'sl-research-clear-filters',
+                    text: 'Clear filters',
+                });
+                clearFiltersBtn.addEventListener('click', () => {
+                    this.searchQuery = '';
+                    this.activeTag = null;
+                    this.activeType = null;
+                    this.autoMode = false;
+                    this.plugin.settings.researchActiveTag = null;
+                    this.plugin.settings.researchActiveType = null;
+                    void this.plugin.saveSettings();
+                    this.render();
+                });
+            }
             return;
         }
 

@@ -47,8 +47,6 @@ export class CharacterManager {
             }
         }
 
-        await this.reconcileAliasFiles([folderPath]);
-
         return this.getAllCharacters();
     }
 
@@ -125,6 +123,9 @@ export class CharacterManager {
     ): Map<string, string> {
         const aliasMap = new Map<string, string>();
         const allChars = sourceCharacters;
+        const canonicalNames = new Set(
+            allChars.map(char => char.name.trim().toLowerCase()).filter(Boolean),
+        );
 
         // Register every canonical profile first so a nickname-named duplicate
         // cannot overwrite the canonical target when aliases are applied.
@@ -139,17 +140,18 @@ export class CharacterManager {
                 if (!source) continue;
                 const aliases = source.split(/[,;\n]/).map(value => value.trim()).filter(Boolean);
                 for (const alias of aliases) {
-                    aliasMap.set(alias.toLowerCase(), canonical);
+                    const normalizedAlias = alias.toLowerCase();
+                    if (!canonicalNames.has(normalizedAlias)) aliasMap.set(normalizedAlias, canonical);
                 }
             }
         }
 
-        // Apply manual aliases (these always win over auto-detected ones)
+        // Manual aliases override inferred aliases, but never a real profile name.
         if (manualAliases) {
             for (const [alias, canonical] of Object.entries(manualAliases)) {
                 const normalizedAlias = alias.trim();
                 const normalizedCanonical = canonical.trim();
-                if (normalizedAlias && normalizedCanonical) {
+                if (normalizedAlias && normalizedCanonical && !canonicalNames.has(normalizedAlias.toLowerCase())) {
                     aliasMap.set(normalizedAlias.toLowerCase(), normalizedCanonical);
                 }
             }
@@ -160,28 +162,13 @@ export class CharacterManager {
 
     private deduplicateCharacters(characters: Character[]): Character[] {
         const aliasMap = this.buildAliasMap(this.manualAliases, characters);
-        const canonicalNames = new Set(characters.map(char => char.name.toLowerCase()));
+        const canonicalNames = new Set(characters.map(char => char.name.trim().toLowerCase()));
         return characters.filter((char) => {
-            const canonical = aliasMap.get(char.name.toLowerCase());
-            return !canonical || canonical.toLowerCase() === char.name.toLowerCase()
-                || !canonicalNames.has(canonical.toLowerCase());
+            const name = char.name.trim().toLowerCase();
+            const canonical = aliasMap.get(name);
+            return !canonical || canonical.trim().toLowerCase() === name
+                || !canonicalNames.has(canonical.trim().toLowerCase());
         });
-    }
-
-    async reconcileAliasFiles(folderPaths: string[], manualAliases?: Record<string, string>): Promise<void> {
-        if (manualAliases) this.manualAliases = { ...manualAliases };
-        const characters = Array.from(this.characters.values());
-        const aliasMap = this.buildAliasMap(this.manualAliases, characters);
-        const canonicalNames = new Set(characters.map(char => char.name.toLowerCase()));
-        for (const character of characters) {
-            const canonical = aliasMap.get(character.name.toLowerCase());
-            if (!canonical || canonical.toLowerCase() === character.name.toLowerCase()
-                || !canonicalNames.has(canonical.toLowerCase())) continue;
-            if (!folderPaths.some(folderPath => character.filePath.startsWith(folderPath + '/'))) continue;
-            const file = this.app.vault.getAbstractFileByPath(normalizePath(character.filePath));
-            if (file instanceof TFile) await this.app.fileManager.trashFile(file);
-            this.characters.delete(character.filePath);
-        }
     }
 
     /**

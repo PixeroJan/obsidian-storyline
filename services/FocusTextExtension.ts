@@ -1,5 +1,6 @@
 import { RangeSetBuilder } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
+import { Platform } from 'obsidian';
 
 function paragraphBounds(view: EditorView, from: number, to: number): { from: number; to: number } {
     let first = view.state.doc.lineAt(from);
@@ -44,6 +45,8 @@ export function createFocusTextExtension(): ViewPlugin<{
         }
 
         update(update: ViewUpdate): void {
+            if (Platform.isMobile && !update.docChanged && update.selectionSet
+                && update.state.selection.ranges.some(range => !range.empty)) return;
             if (update.docChanged || update.selectionSet || update.focusChanged) {
                 this.decorations = buildDecorations(update.view);
             }
