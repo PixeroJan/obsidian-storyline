@@ -18,6 +18,7 @@ import { findCommentSourceOffset } from '../components/CommentsPanel';
 import { runAsyncCallback } from '../utils/asyncCallback';
 import { removeInlineStyleProperty, applyStaticStyleClasses } from '../utils/staticStyles';
 import { filterScenesByVolume, getVolumeScopeKey } from '../utils/volumeScope';
+import { isWholeWordAt } from '../utils/locale';
 
 /**
  * Discussion #183 — module-level cursor/scroll snapshot.
@@ -1088,14 +1089,16 @@ export class ManuscriptView extends ItemView {
         this.updateSearchCount();
     }
 
-    /** Build a RegExp from the current search input + options. */
+    /**
+     * Build a RegExp from the current search input + options. The whole-word
+     * option is applied to the matches in runSearch(), not in the pattern.
+     */
     private buildSearchRegex(): RegExp | null {
         const term = this.searchInput?.value ?? '';
         if (!term) return null;
         let flags = 'g';
         if (!this.searchCaseSensitive) flags += 'i';
-        let pattern = this.searchRegex ? term : term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        if (this.searchWholeWord && !this.searchRegex) pattern = `\\b${pattern}\\b`;
+        const pattern = this.searchRegex ? term : term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         try {
             return new RegExp(pattern, flags);
         } catch {
@@ -1147,6 +1150,7 @@ export class ManuscriptView extends ItemView {
                 .getFilteredScenes(this.currentFilter, this.currentSort)
                 .filter(s => !s.corkboardNote));
 
+        const wholeWord = this.searchWholeWord && !this.searchRegex;
         for (const scene of scenes) {
             const text = this.getSceneText(scene.filePath);
             if (text == null) continue;
@@ -1154,6 +1158,10 @@ export class ManuscriptView extends ItemView {
             let m: RegExpExecArray | null;
             while ((m = re.exec(text)) !== null) {
                 if (m[0].length === 0) { re.lastIndex++; continue; }
+                if (wholeWord && !isWholeWordAt(text, m.index, m.index + m[0].length)) {
+                    re.lastIndex = m.index + 1;
+                    continue;
+                }
                 this.searchMatches.push({
                     path: scene.filePath,
                     from: m.index,

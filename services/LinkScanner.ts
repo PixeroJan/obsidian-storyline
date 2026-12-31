@@ -14,6 +14,7 @@ import { CharacterManager } from './CharacterManager';
 import { LocationManager } from './LocationManager';
 import { CodexManager } from './CodexManager';
 import type { Scene } from '../models/Scene';
+import { isWholeWordAt } from '../utils/locale';
 
 /** A single detected link with its classification */
 export interface DetectedLink {
@@ -506,19 +507,27 @@ export class LinkScanner {
                     const variants = this.originalCasedNames.get(nameLower) ?? [nameLower];
                     for (const v of variants) {
                         const esc = v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                        const re = new RegExp(`\\b${esc}\\b`, 'g');
+                        const re = new RegExp(esc, 'g');
                         let m: RegExpExecArray | null;
                         while ((m = re.exec(stripped)) !== null) {
-                            matchPositions.push(m.index);
+                            if (isWholeWordAt(stripped, m.index, m.index + m[0].length)) {
+                                matchPositions.push(m.index);
+                            } else {
+                                re.lastIndex = m.index + 1;
+                            }
                             if (m.index === re.lastIndex) re.lastIndex++;
                         }
                     }
                 } else {
                     const escaped = nameLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                    const re = new RegExp(`\\b${escaped}\\b`, 'gi');
+                    const re = new RegExp(escaped, 'gi');
                     let m: RegExpExecArray | null;
                     while ((m = re.exec(stripped)) !== null) {
-                        matchPositions.push(m.index);
+                        if (isWholeWordAt(stripped, m.index, m.index + m[0].length)) {
+                            matchPositions.push(m.index);
+                        } else {
+                            re.lastIndex = m.index + 1;
+                        }
                         if (m.index === re.lastIndex) re.lastIndex++;
                     }
                 }

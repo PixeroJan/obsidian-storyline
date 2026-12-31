@@ -29,6 +29,7 @@ export type QuoteStyle =
     | 'curly'
     | 'high'
     | 'low-high'
+    | 'low-high-right'
     | 'guillemets'
     | 'reverse-guillemets'
     | 'single-straight'
@@ -43,6 +44,7 @@ export const QUOTE_STYLE_OPTIONS: ReadonlyArray<{ value: QuoteStyle; label: stri
     { value: 'curly', label: 'Curly “text”', open: '“', close: '”' },
     { value: 'high', label: 'High ”text”', open: '”', close: '”' },
     { value: 'low-high', label: 'Low-high „text“', open: '„', close: '“' },
+    { value: 'low-high-right', label: 'Low-high right „text”', open: '„', close: '”' },
     { value: 'guillemets', label: 'Guillemets «text»', open: '«', close: '»' },
     { value: 'reverse-guillemets', label: 'Reverse guillemets »text«', open: '»', close: '«' },
     { value: 'single-straight', label: "Single straight 'text'", open: "'", close: "'" },
@@ -80,6 +82,12 @@ export interface LocaleProfile {
     dialogueQuotes: ReadonlyArray<readonly [string, string]>;
     /** Whether dash-led paragraphs use dialogue/narration alternation. */
     dashDialogue?: boolean;
+    /**
+     * Overrides the pattern separating speech from narration in dash-led
+     * paragraphs. Group 1 must capture the (possibly empty) punctuation
+     * that still belongs to the preceding segment.
+     */
+    dashSwitch?: RegExp;
     /** Regex matching sentence-terminator characters for this language. */
     sentenceTerminators: RegExp;
     /** Common stop words, used for prose-analysis & echo-finder filtering. */
@@ -299,12 +307,34 @@ const STOP_FI = new Set([
     'sanoi', 'ajatteli', 'näki', 'katsoi',
 ]);
 
+const STOP_HU = new Set([
+    'a', 'az', 'egy', 'és', 's', 'is', 'vagy', 'de', 'ha', 'hogy', 'mert', 'mint',
+    'mintha', 'pedig', 'hanem', 'azonban', 'viszont', 'tehát', 'ezért', 'azért', 'bár',
+    'míg', 'amíg', 'miközben', 'mikor', 'amikor', 'ahol', 'ahogy', 'aki', 'akit', 'akik',
+    'ami', 'amit', 'amely', 'amelyet', 'ki', 'kit', 'mi', 'mit', 'miért', 'hol', 'hogyan',
+    'milyen', 'ez', 'ezt', 'ezek', 'azt', 'azok', 'ezen', 'azon', 'ebben', 'abban',
+    'ennek', 'annak', 'ezzel', 'azzal', 'erre', 'arra', 'én', 'te', 'ő', 'ti', 'ők',
+    'engem', 'téged', 'őt', 'minket', 'őket', 'nekem', 'neked', 'neki', 'nekik', 'vele',
+    'saját', 'magát', 'maga', 'nem', 'ne', 'sem', 'se', 'nincs', 'van', 'vannak', 'volt',
+    'voltak', 'lesz', 'lett', 'lenne', 'volna', 'lehet', 'lehetett', 'kell', 'kellett',
+    'tudta', 'fel', 'le', 'be', 'meg', 'el', 'össze', 'vissza', 'alatt', 'felett',
+    'fölött', 'között', 'mellett', 'előtt', 'után', 'mögött', 'szerint', 'felé', 'által',
+    'miatt', 'nélkül', 'csak', 'már', 'még', 'most', 'akkor', 'aztán', 'majd', 'itt',
+    'ott', 'így', 'úgy', 'ilyen', 'olyan', 'nagyon', 'több', 'minden', 'mindig', 'soha',
+    'semmi', 'valami', 'valaki', 'talán', 'újra', 'ismét', 'igen', 'mondta', 'kérdezte',
+    'gondolta', 'nézett', 'látta',
+]);
+
 // ── Profile registry ────────────────────────────────────
 
 const LATIN_SENTENCE_RE = /[.!?]+/;
 const CJK_SENTENCE_RE = /[.!?。！？]+/;
 const THAI_SENTENCE_RE = /[.!?ฯ]+|\s{2,}/;
 const ARABIC_SENTENCE_RE = /[.!?؟]+/;
+
+// Hungarian drops the full stop before a narration dash ("– Jó napot – mondta."),
+// so the punctuation is optional here.
+const HUNGARIAN_DASH_SWITCH_RE = /([,.!?\u2026]?)[ \t\u00a0]+[\u2014\u2013][ \t\u00a0]+/g;
 
 const LATIN_QUOTES: ReadonlyArray<readonly [string, string]> = [
     ['"', '"'], ['\u201c', '\u201d'], ['\u00ab', '\u00bb'],
@@ -330,6 +360,7 @@ const PROFILES: Record<string, LocaleProfile> = {
     no: { code: 'no', label: 'Norsk', script: 'latin', wordsPerMinute: 220, dialogueQuotes: [['\u00ab', '\u00bb'], ['\u201c', '\u201d'], ['"', '"']], sentenceTerminators: LATIN_SENTENCE_RE, stopWords: STOP_NO, minSignificantLength: 3, supportsSyllables: false },
     da: { code: 'da', label: 'Dansk', script: 'latin', wordsPerMinute: 220, dialogueQuotes: [['\u00bb', '\u00ab'], ['\u201d', '\u201d'], ['"', '"']], sentenceTerminators: LATIN_SENTENCE_RE, stopWords: STOP_DA, minSignificantLength: 3, supportsSyllables: false },
     fi: { code: 'fi', label: 'Suomi', script: 'latin', wordsPerMinute: 200, dialogueQuotes: [['\u201d', '\u201d'], ['"', '"'], ['\u00bb', '\u00bb']], sentenceTerminators: LATIN_SENTENCE_RE, stopWords: STOP_FI, minSignificantLength: 3, supportsSyllables: false },
+    hu: { code: 'hu', label: 'Magyar', script: 'latin', wordsPerMinute: 200, dialogueQuotes: [['\u201e', '\u201d'], ['\u00bb', '\u00ab'], ['"', '"']], dashDialogue: true, dashSwitch: HUNGARIAN_DASH_SWITCH_RE, sentenceTerminators: LATIN_SENTENCE_RE, stopWords: STOP_HU, minSignificantLength: 3, supportsSyllables: false },
     zh: { code: 'zh', label: '中文 (Chinese)', script: 'cjk', wordsPerMinute: 160, charactersPerMinute: 260, dialogueQuotes: CJK_ZH_QUOTES, sentenceTerminators: CJK_SENTENCE_RE, stopWords: STOP_ZH, minSignificantLength: 1, supportsSyllables: false },
     ja: { code: 'ja', label: '日本語 (Japanese)', script: 'cjk', wordsPerMinute: 190, charactersPerMinute: 360, dialogueQuotes: CJK_JA_QUOTES, sentenceTerminators: CJK_SENTENCE_RE, stopWords: STOP_JA, minSignificantLength: 1, supportsSyllables: false },
     ko: { code: 'ko', label: '한국어 (Korean)', script: 'cjk', wordsPerMinute: 250, charactersPerMinute: 500, dialogueQuotes: CJK_ZH_QUOTES, sentenceTerminators: CJK_SENTENCE_RE, stopWords: STOP_KO, minSignificantLength: 1, supportsSyllables: false },
@@ -433,6 +464,30 @@ export function resolveLocale(stored: unknown, sampleText?: string, fallback: St
         return sampleText ? detectLocaleFromText(sampleText, fallback) : fallback;
     }
     return norm;
+}
+
+// ── Whole-word matching ─────────────────────────────────
+
+const WORD_CHAR_RE = /[\p{L}\p{M}\p{N}_]/u;
+const SPACELESS_SCRIPT_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+
+/** Whether a word continues from `edge` (inside a match) into `neighbour` (outside it). */
+function continuesWord(edge: string, neighbour: string): boolean {
+    if (!WORD_CHAR_RE.test(edge) || !WORD_CHAR_RE.test(neighbour)) return false;
+    // "Annaは" — a spaced-script name may directly touch a space-less script.
+    return SPACELESS_SCRIPT_RE.test(edge) === SPACELESS_SCRIPT_RE.test(neighbour);
+}
+
+/**
+ * Whether `text.slice(start, end)` stands alone as a whole word. Use instead
+ * of regex `\b`, which only knows ASCII letters and therefore misses names
+ * that start or end with an accented letter ("Éva", "Ernő"). A lookbehind
+ * would also work but is unsupported on iOS < 16.4.
+ */
+export function isWholeWordAt(text: string, start: number, end: number): boolean {
+    if (end <= start) return false;
+    return !continuesWord(text.charAt(start), text.charAt(start - 1))
+        && !continuesWord(text.charAt(end - 1), text.charAt(end));
 }
 
 // ── Segmentation ────────────────────────────────────────
@@ -539,7 +594,9 @@ export function countDialogueCharacters(
 
     const marked = new Uint8Array(text.length);
 
-    if (getLocaleProfile(locale).dashDialogue) {
+    const profile = getLocaleProfile(locale);
+    if (profile.dashDialogue) {
+        const dashSwitchRe = profile.dashSwitch ?? DIALOGUE_DASH_SWITCH_RE;
         let position = 0;
         for (const line of text.split(/\r?\n/)) {
             const lineStart = position;
@@ -549,8 +606,8 @@ export function countDialogueCharacters(
                 let speechStart = 0;
                 let inSpeech = true;
                 let separator: RegExpExecArray | null;
-                DIALOGUE_DASH_SWITCH_RE.lastIndex = 0;
-                while ((separator = DIALOGUE_DASH_SWITCH_RE.exec(dialogue)) !== null) {
+                dashSwitchRe.lastIndex = 0;
+                while ((separator = dashSwitchRe.exec(dialogue)) !== null) {
                     const speechEnd = separator.index + separator[1].length;
                     if (inSpeech) {
                         const start = lineStart + lead[0].length + speechStart;
