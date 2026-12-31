@@ -80,6 +80,12 @@ export interface LocaleProfile {
     dialogueQuotes: ReadonlyArray<readonly [string, string]>;
     /** Whether dash-led paragraphs use dialogue/narration alternation. */
     dashDialogue?: boolean;
+    /**
+     * Overrides the pattern separating speech from narration in dash-led
+     * paragraphs. Group 1 must capture the (possibly empty) punctuation
+     * that still belongs to the preceding segment.
+     */
+    dashSwitch?: RegExp;
     /** Regex matching sentence-terminator characters for this language. */
     sentenceTerminators: RegExp;
     /** Common stop words, used for prose-analysis & echo-finder filtering. */
@@ -299,12 +305,34 @@ const STOP_FI = new Set([
     'sanoi', 'ajatteli', 'näki', 'katsoi',
 ]);
 
+const STOP_HU = new Set([
+    'a', 'az', 'egy', 'és', 's', 'is', 'vagy', 'de', 'ha', 'hogy', 'mert', 'mint',
+    'mintha', 'pedig', 'hanem', 'azonban', 'viszont', 'tehát', 'ezért', 'azért', 'bár',
+    'míg', 'amíg', 'miközben', 'mikor', 'amikor', 'ahol', 'ahogy', 'aki', 'akit', 'akik',
+    'ami', 'amit', 'amely', 'amelyet', 'ki', 'kit', 'mi', 'mit', 'miért', 'hol', 'hogyan',
+    'milyen', 'ez', 'ezt', 'ezek', 'azt', 'azok', 'ezen', 'azon', 'ebben', 'abban',
+    'ennek', 'annak', 'ezzel', 'azzal', 'erre', 'arra', 'én', 'te', 'ő', 'ti', 'ők',
+    'engem', 'téged', 'őt', 'minket', 'őket', 'nekem', 'neked', 'neki', 'nekik', 'vele',
+    'saját', 'magát', 'maga', 'nem', 'ne', 'sem', 'se', 'nincs', 'van', 'vannak', 'volt',
+    'voltak', 'lesz', 'lett', 'lenne', 'volna', 'lehet', 'lehetett', 'kell', 'kellett',
+    'tudta', 'fel', 'le', 'be', 'meg', 'el', 'össze', 'vissza', 'alatt', 'felett',
+    'fölött', 'között', 'mellett', 'előtt', 'után', 'mögött', 'szerint', 'felé', 'által',
+    'miatt', 'nélkül', 'csak', 'már', 'még', 'most', 'akkor', 'aztán', 'majd', 'itt',
+    'ott', 'így', 'úgy', 'ilyen', 'olyan', 'nagyon', 'több', 'minden', 'mindig', 'soha',
+    'semmi', 'valami', 'valaki', 'talán', 'újra', 'ismét', 'igen', 'mondta', 'kérdezte',
+    'gondolta', 'nézett', 'látta',
+]);
+
 // ── Profile registry ────────────────────────────────────
 
 const LATIN_SENTENCE_RE = /[.!?]+/;
 const CJK_SENTENCE_RE = /[.!?。！？]+/;
 const THAI_SENTENCE_RE = /[.!?ฯ]+|\s{2,}/;
 const ARABIC_SENTENCE_RE = /[.!?؟]+/;
+
+// Hungarian drops the full stop before a narration dash ("– Jó napot – mondta."),
+// so the punctuation is optional here.
+const HUNGARIAN_DASH_SWITCH_RE = /([,.!?\u2026]?)[ \t\u00a0]+[\u2014\u2013][ \t\u00a0]+/g;
 
 const LATIN_QUOTES: ReadonlyArray<readonly [string, string]> = [
     ['"', '"'], ['\u201c', '\u201d'], ['\u00ab', '\u00bb'],
@@ -330,6 +358,7 @@ const PROFILES: Record<string, LocaleProfile> = {
     no: { code: 'no', label: 'Norsk', script: 'latin', wordsPerMinute: 220, dialogueQuotes: [['\u00ab', '\u00bb'], ['\u201c', '\u201d'], ['"', '"']], sentenceTerminators: LATIN_SENTENCE_RE, stopWords: STOP_NO, minSignificantLength: 3, supportsSyllables: false },
     da: { code: 'da', label: 'Dansk', script: 'latin', wordsPerMinute: 220, dialogueQuotes: [['\u00bb', '\u00ab'], ['\u201d', '\u201d'], ['"', '"']], sentenceTerminators: LATIN_SENTENCE_RE, stopWords: STOP_DA, minSignificantLength: 3, supportsSyllables: false },
     fi: { code: 'fi', label: 'Suomi', script: 'latin', wordsPerMinute: 200, dialogueQuotes: [['\u201d', '\u201d'], ['"', '"'], ['\u00bb', '\u00bb']], sentenceTerminators: LATIN_SENTENCE_RE, stopWords: STOP_FI, minSignificantLength: 3, supportsSyllables: false },
+    hu: { code: 'hu', label: 'Magyar', script: 'latin', wordsPerMinute: 200, dialogueQuotes: [['\u201e', '\u201d'], ['\u00bb', '\u00ab'], ['"', '"']], dashDialogue: true, dashSwitch: HUNGARIAN_DASH_SWITCH_RE, sentenceTerminators: LATIN_SENTENCE_RE, stopWords: STOP_HU, minSignificantLength: 3, supportsSyllables: false },
     zh: { code: 'zh', label: '中文 (Chinese)', script: 'cjk', wordsPerMinute: 160, charactersPerMinute: 260, dialogueQuotes: CJK_ZH_QUOTES, sentenceTerminators: CJK_SENTENCE_RE, stopWords: STOP_ZH, minSignificantLength: 1, supportsSyllables: false },
     ja: { code: 'ja', label: '日本語 (Japanese)', script: 'cjk', wordsPerMinute: 190, charactersPerMinute: 360, dialogueQuotes: CJK_JA_QUOTES, sentenceTerminators: CJK_SENTENCE_RE, stopWords: STOP_JA, minSignificantLength: 1, supportsSyllables: false },
     ko: { code: 'ko', label: '한국어 (Korean)', script: 'cjk', wordsPerMinute: 250, charactersPerMinute: 500, dialogueQuotes: CJK_ZH_QUOTES, sentenceTerminators: CJK_SENTENCE_RE, stopWords: STOP_KO, minSignificantLength: 1, supportsSyllables: false },
@@ -539,7 +568,9 @@ export function countDialogueCharacters(
 
     const marked = new Uint8Array(text.length);
 
-    if (getLocaleProfile(locale).dashDialogue) {
+    const profile = getLocaleProfile(locale);
+    if (profile.dashDialogue) {
+        const dashSwitchRe = profile.dashSwitch ?? DIALOGUE_DASH_SWITCH_RE;
         let position = 0;
         for (const line of text.split(/\r?\n/)) {
             const lineStart = position;
@@ -549,8 +580,8 @@ export function countDialogueCharacters(
                 let speechStart = 0;
                 let inSpeech = true;
                 let separator: RegExpExecArray | null;
-                DIALOGUE_DASH_SWITCH_RE.lastIndex = 0;
-                while ((separator = DIALOGUE_DASH_SWITCH_RE.exec(dialogue)) !== null) {
+                dashSwitchRe.lastIndex = 0;
+                while ((separator = dashSwitchRe.exec(dialogue)) !== null) {
                     const speechEnd = separator.index + separator[1].length;
                     if (inSpeech) {
                         const start = lineStart + lead[0].length + speechStart;

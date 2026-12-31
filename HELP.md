@@ -131,7 +131,7 @@ StoryLine analyses your prose for word counts, reading time, dialogue %, stop-wo
 
 ### Supported codes
 
-`en` English · `sv` Swedish · `nl` Dutch · `da` Danish · `no` Norwegian · `fi` Finnish · `pl` Polish · `es` Spanish · `fr` French · `de` German · `it` Italian · `pt` Portuguese · `ru` Russian · `zh` Chinese · `ja` Japanese · `ko` Korean · `th` Thai · `ar` Arabic · `he` Hebrew · `hi` Hindi. Use full BCP-47 tags (`pt-BR`, `zh-Hant`, …) and StoryLine will pick the closest script profile.
+`en` English · `sv` Swedish · `nl` Dutch · `da` Danish · `no` Norwegian · `fi` Finnish · `hu` Hungarian · `pl` Polish · `es` Spanish · `fr` French · `de` German · `it` Italian · `pt` Portuguese · `ru` Russian · `zh` Chinese · `ja` Japanese · `ko` Korean · `th` Thai · `ar` Arabic · `he` Hebrew · `hi` Hindi. Use full BCP-47 tags (`pt-BR`, `zh-Hant`, …) and StoryLine will pick the closest script profile.
 
 ### What changes per language
 
