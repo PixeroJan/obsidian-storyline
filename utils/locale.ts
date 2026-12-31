@@ -464,6 +464,30 @@ export function resolveLocale(stored: unknown, sampleText?: string, fallback: St
     return norm;
 }
 
+// ── Whole-word matching ─────────────────────────────────
+
+const WORD_CHAR_RE = /[\p{L}\p{M}\p{N}_]/u;
+const SPACELESS_SCRIPT_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+
+/** Whether a word continues from `edge` (inside a match) into `neighbour` (outside it). */
+function continuesWord(edge: string, neighbour: string): boolean {
+    if (!WORD_CHAR_RE.test(edge) || !WORD_CHAR_RE.test(neighbour)) return false;
+    // "Annaは" — a spaced-script name may directly touch a space-less script.
+    return SPACELESS_SCRIPT_RE.test(edge) === SPACELESS_SCRIPT_RE.test(neighbour);
+}
+
+/**
+ * Whether `text.slice(start, end)` stands alone as a whole word. Use instead
+ * of regex `\b`, which only knows ASCII letters and therefore misses names
+ * that start or end with an accented letter ("Éva", "Ernő"). A lookbehind
+ * would also work but is unsupported on iOS < 16.4.
+ */
+export function isWholeWordAt(text: string, start: number, end: number): boolean {
+    if (end <= start) return false;
+    return !continuesWord(text.charAt(start), text.charAt(start - 1))
+        && !continuesWord(text.charAt(end - 1), text.charAt(end));
+}
+
 // ── Segmentation ────────────────────────────────────────
 
 interface SegmenterCtor {
