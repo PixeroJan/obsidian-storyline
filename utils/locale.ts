@@ -29,6 +29,7 @@ export type QuoteStyle =
     | 'curly'
     | 'high'
     | 'low-high'
+    | 'low-high-right'
     | 'guillemets'
     | 'reverse-guillemets'
     | 'single-straight'
@@ -43,6 +44,7 @@ export const QUOTE_STYLE_OPTIONS: ReadonlyArray<{ value: QuoteStyle; label: stri
     { value: 'curly', label: 'Curly “text”', open: '“', close: '”' },
     { value: 'high', label: 'High ”text”', open: '”', close: '”' },
     { value: 'low-high', label: 'Low-high „text“', open: '„', close: '“' },
+    { value: 'low-high-right', label: 'Low-high right „text”', open: '„', close: '”' },
     { value: 'guillemets', label: 'Guillemets «text»', open: '«', close: '»' },
     { value: 'reverse-guillemets', label: 'Reverse guillemets »text«', open: '»', close: '«' },
     { value: 'single-straight', label: "Single straight 'text'", open: "'", close: "'" },
